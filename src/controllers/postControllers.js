@@ -100,47 +100,38 @@ const createPost = async (req, res) => {
   }
 };
 
-const updatePost = async (req, res) => {
+const updatePost = async (req, res, next) => {
   try {
     const { title, content, category, status } = req.body;
-    if (
-      status !== undefined &&
-      !["lost", "found", "returned"].includes(status)
-    ) {
-      return res.status(400).json({
-        message: "Invalid status",
+    const post = req.post;
+
+    if (!post) {
+      return res.status(404).json({
+        message: "Post not found",
       });
     }
-
-    const item = req.item; //loads the middleware
 
     if (title !== undefined) {
-      item.title = title;
+      post.title = title;
     }
+
     if (content !== undefined) {
-      item.content = content;
+      post.content = content;
     }
+
     if (category !== undefined) {
-      item.category = category;
+      post.category = category;
     }
+
     if (status !== undefined) {
-      item.status = status;
+      post.status = status;
     }
 
-    //         await item.save();
+    await post.save();
 
-    res.json(item);
+    return res.status(200).json(post);
   } catch (err) {
-    console.error(err);
-
-    if (err.name === "ValidationError") {
-      return res.status(400).json({
-        message: err.message,
-      });
-    }
-    res.status(500).json({
-      message: "Server error",
-    });
+    next(err);
   }
 };
 
