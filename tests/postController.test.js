@@ -2,6 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const Post = require('../src/models/Post');
+const Claim = require('../src/models/Claim');
+const Message = require('../src/models/Message');
 
 const {
     getPostById,
@@ -373,10 +375,46 @@ test('controller returns 500 when post update encounters a database error', asyn
 
 // DELETE POST TESTS
 
-test('controller successfully deletes a post', async (t) => {
+test('controller deletes a post together with its claims and messages', async (t) => {
+    const post = createMockPost();
+    const claimIds = ['aaa111', 'bbb222'];
+
+    post.deleteOne = t.mock.fn(async () => {});
+
+    t.mock.method(Claim, 'find', () => ({
+        select: async () => claimIds.map(id => ({ _id: id }))
+    }));
+    const deleteMessages = t.mock.method(Message, 'deleteMany', async () => {});
+    const deleteClaims = t.mock.method(Claim, 'deleteMany', async () => {});
+
+    const { req, res } = createMocks({ post });
+
+    await deletePost(req, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.message, 'Post deleted');
+
+    // messages were removed for exactly this post's claims
+    assert.deepEqual(
+        deleteMessages.mock.calls[0].arguments[0],
+        { claimId: { $in: claimIds } }
+    );
+    // claims were removed for this post
+    assert.deepEqual(
+        deleteClaims.mock.calls[0].arguments[0],
+        { postId: post._id }
+    );
+    assert.equal(post.deleteOne.mock.callCount(), 1);
+});
+
+test('controller deletes a post that has no claims', async (t) => {
     const post = createMockPost();
 
     post.deleteOne = t.mock.fn(async () => {});
+
+    t.mock.method(Claim, 'find', () => ({ select: async () => [] }));
+    t.mock.method(Message, 'deleteMany', async () => {});
+    t.mock.method(Claim, 'deleteMany', async () => {});
 
     const { req, res } = createMocks({ post });
 
@@ -387,6 +425,28 @@ test('controller successfully deletes a post', async (t) => {
     assert.equal(post.deleteOne.mock.callCount(), 1);
 });
 
+test('controller keeps the post when deleting its related records fails', async (t) => {
+    const post = createMockPost();
+
+    t.mock.method(console, 'error', () => {});
+
+    post.deleteOne = t.mock.fn(async () => {});
+
+    t.mock.method(Claim, 'find', () => ({ select: async () => [] }));
+    t.mock.method(Message, 'deleteMany', async () => {
+        throw new Error('Database error');
+    });
+
+    const { req, res } = createMocks({ post });
+
+    await deletePost(req, res);
+
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.body.message, 'Server error');
+    // the post must NOT be deleted if cleanup failed
+    assert.equal(post.deleteOne.mock.callCount(), 0);
+});
+
 test('controller returns 500 when post deletion encounters a database error', async (t) => {
     const post = createMockPost();
 
@@ -395,6 +455,10 @@ test('controller returns 500 when post deletion encounters a database error', as
     post.deleteOne = t.mock.fn(async () => {
         throw new Error('Database error');
     });
+
+    t.mock.method(Claim, 'find', () => ({ select: async () => [] }));
+    t.mock.method(Message, 'deleteMany', async () => {});
+    t.mock.method(Claim, 'deleteMany', async () => {});
 
     const { req, res } = createMocks({ post });
 

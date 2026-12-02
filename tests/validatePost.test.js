@@ -39,6 +39,16 @@ function createMocks(body) {
     };
 }
 
+// Joi-based middleware responds with { message: 'Validation error', errors: [...] }
+function assertValidationError(res, expectedError) {
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.message, 'Validation error');
+    assert.ok(
+        res.body.errors.some(err => err.includes(expectedError)),
+        `Expected an error containing "${expectedError}", got: ${JSON.stringify(res.body.errors)}`
+    );
+}
+
 // CREATE POST VALIDATION TESTS
 
 test('middleware accepts a valid lost post', () => {
@@ -78,8 +88,7 @@ test('middleware rejects a missing post title', () => {
 
     validateCreatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Title and content are required');
+    assertValidationError(res, '"title" is required');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -92,8 +101,7 @@ test('middleware rejects missing post content', () => {
 
     validateCreatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Title and content are required');
+    assertValidationError(res, '"content" is required');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -107,8 +115,7 @@ test('middleware rejects a whitespace-only post title', () => {
 
     validateCreatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Title and content are required');
+    assertValidationError(res, '"title" is not allowed to be empty');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -122,8 +129,7 @@ test('middleware rejects an invalid post category', () => {
 
     validateCreatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Invalid category');
+    assertValidationError(res, '"category" must be one of');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -137,8 +143,7 @@ test('middleware rejects returned status during post creation', () => {
 
     validateCreatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Status must be lost or found');
+    assertValidationError(res, '"status" must be one of [lost, found]');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -186,11 +191,7 @@ test('middleware rejects an empty update body', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(
-        res.body.message,
-        'At least one field must be provided'
-    );
+    assertValidationError(res, '"value" must have at least 1 key');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -199,11 +200,7 @@ test('middleware rejects a missing update body', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(
-        res.body.message,
-        'At least one field must be provided'
-    );
+    assertValidationError(res, '"value" is required');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -214,11 +211,7 @@ test('middleware rejects an array update body', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(
-        res.body.message,
-        'At least one field must be provided'
-    );
+    assertValidationError(res, '"value" must be of type object');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -230,9 +223,7 @@ test('middleware rejects unsupported update fields', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Invalid update fields');
-    assert.deepEqual(res.body.fields, ['unknownField']);
+    assertValidationError(res, '"unknownField" is not allowed');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -243,9 +234,7 @@ test('middleware prevents users from changing post ownership', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Invalid update fields');
-    assert.deepEqual(res.body.fields, ['user']);
+    assertValidationError(res, '"user" is not allowed');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -256,8 +245,7 @@ test('middleware rejects an empty updated title', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Title cannot be empty');
+    assertValidationError(res, '"title" is not allowed to be empty');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -268,8 +256,7 @@ test('middleware rejects empty updated content', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Content cannot be empty');
+    assertValidationError(res, '"content" is not allowed to be empty');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -280,8 +267,7 @@ test('middleware rejects an invalid updated category', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Invalid category');
+    assertValidationError(res, '"category" must be one of');
     assert.equal(wasNextCalled(), false);
 });
 
@@ -292,8 +278,7 @@ test('middleware rejects an invalid updated status', () => {
 
     validateUpdatePost(req, res, next);
 
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.message, 'Invalid status');
+    assertValidationError(res, '"status" must be one of [lost, found, returned]');
     assert.equal(wasNextCalled(), false);
 });
 

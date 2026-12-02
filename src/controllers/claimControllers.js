@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Claim = require("../models/Claim");
 const Post = require("../models/Post");
+const Message = require("../models/Message");
 const isAdmin = (user) => user?.role === "admin";
 
 const isOwner = (ownerId, userId) => String(ownerId) === String(userId);
@@ -19,9 +20,9 @@ const createClaim = async (req, res) => {
       });
     }
 
-    if (postItem.status === 'returned') {
-      return res.status(400).json({
-        message: 'Cannot claim a returned item'
+    if (postItem.status === "returned") {
+      return res.status(409).json({
+        message: "Cannot claim a returned item",
       });
     }
 
@@ -73,7 +74,7 @@ const getClaimById = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
     const claim = await Claim.findById(req.params.id);
@@ -114,7 +115,7 @@ const getPostClaims = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid post ID'
+        message: "Invalid post ID",
       });
     }
     const post = await Post.findById(req.params.id);
@@ -150,7 +151,7 @@ const updateClaim = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
 
@@ -171,7 +172,7 @@ const updateClaim = async (req, res) => {
     }
 
     if (claim.status !== "pending") {
-      return res.status(400).json({
+      return res.status(409).json({
         message: "Only pending claims can be updated",
       });
     }
@@ -199,7 +200,7 @@ const deleteClaim = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
     const claim = await Claim.findById(req.params.id);
@@ -207,6 +208,8 @@ const deleteClaim = async (req, res) => {
     const canDelete = isOwner(claim.userId, req.user._id) || isAdmin(req.user);
     if (!canDelete) return res.status(403).json({ message: "Forbidden" });
 
+    // delete the claim's messages first so none are orphaned
+    await Message.deleteMany({ claimId: claim._id });
     await claim.deleteOne();
 
     res.json({
@@ -222,7 +225,7 @@ const updateClaimStatus = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
     const { status, reviewNote } = req.body;
@@ -258,7 +261,7 @@ const updateClaimStatus = async (req, res) => {
     }
 
     if (claim.status !== "pending") {
-      return res.status(400).json({
+      return res.status(409).json({
         message: "Only pending claims can be reviewed",
       });
     }

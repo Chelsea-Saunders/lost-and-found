@@ -1,5 +1,7 @@
-const mongoose = require('mongoose');
+const mongoose = require("mongoose");
 const Post = require("../models/Post");
+const Claim = require("../models/Claim");
+const Message = require("../models/Message");
 
 const getAllPosts = async (req, res) => {
   try {
@@ -55,27 +57,25 @@ const getAllPosts = async (req, res) => {
 
 const getPostById = async (req, res) => {
   try {
-
     if (!mongoose.isValidObjectId(req.params.id)) {
-        return res.status(400).json({
-            message: 'Invalid post ID'
-        });
+      return res.status(400).json({
+        message: "Invalid post ID",
+      });
     }
 
     const post = await Post.findById(req.params.id);
 
     if (!post) {
-      return res.status(404).json({ 
-        message: "Post not found" 
+      return res.status(404).json({
+        message: "Post not found",
       });
     }
     res.status(200).json(post);
-
   } catch (err) {
     console.error(err);
 
-    res.status(500).json({ 
-        message: "Server error" 
+    res.status(500).json({
+      message: "Server error",
     });
   }
 };
@@ -115,37 +115,38 @@ const createPost = async (req, res) => {
 };
 
 const updatePost = async (req, res) => {
-    try {
-        const { title, content, category, status } = req.body;
+  try {
+    const { title, content, category, status } = req.body;
 
-        if (status !== undefined && 
-            !['lost', 'found', 'returned'].includes(status)) {
-                return res.status(400).json({
-                    message: 'Invalid status'
-                });
-            }
+    if (
+      status !== undefined &&
+      !["lost", "found", "returned"].includes(status)
+    ) {
+      return res.status(400).json({
+        message: "Invalid status",
+      });
+    }
 
-        const post = req.post;
+    const post = req.post;
 
-        if(title !== undefined) {
-            post.title = title;
-        }
-        if(content !== undefined) {
-            post.content = content;
-        }
-        if (category !== undefined) {
-            post.category = category;
-        }
-        if (status !== undefined) {
-            post.status = status;
-        }
+    if (title !== undefined) {
+      post.title = title;
+    }
+    if (content !== undefined) {
+      post.content = content;
+    }
+    if (category !== undefined) {
+      post.category = category;
+    }
+    if (status !== undefined) {
+      post.status = status;
+    }
 
-        await post.save();
+    await post.save();
 
-        return res.status(200).json(post);
-
-    } catch (err) {
-        console.error(err);
+    return res.status(200).json(post);
+  } catch (err) {
+    console.error(err);
 
     if (err.name === "ValidationError") {
       return res.status(400).json({
@@ -162,17 +163,23 @@ const deletePost = async (req, res) => {
   try {
     const post = req.post;
 
+    // Cascade delete, bottom-up (messages, claims, then the post), so a
+    // failure part-way never leaves orphaned records behind.
+    const claims = await Claim.find({ postId: post._id }).select("_id");
+    const claimIds = claims.map((claim) => claim._id);
+
+    await Message.deleteMany({ claimId: { $in: claimIds } });
+    await Claim.deleteMany({ postId: post._id });
     await post.deleteOne();
 
     return res.status(200).json({
-        message: 'Post deleted'
-    }); 
-
+      message: "Post deleted",
+    });
   } catch (err) {
     console.error(err);
 
-    res.status(500).json({ 
-        message: "Server error" 
+    res.status(500).json({
+      message: "Server error",
     });
   }
 };

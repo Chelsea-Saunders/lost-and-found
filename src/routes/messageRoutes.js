@@ -1,33 +1,38 @@
-const express = require('express');
+const express = require("express");
 const router = express.Router();
+const { validateObjectId } = require("../middleware/validateObjectId");
 
-const { ensureAuth } = require('../middleware/auth');
-const { validateMessage } = require('../middleware/validateMessage');
-const { ensureMessageOwner } = require('../middleware/ensureMessageOwner');
-const messageController = require('../controllers/messageControllers');
+const { ensureAuth } = require("../middleware/auth");
+const { validateMessage } = require("../middleware/validateMessage");
+const { ensureMessageOwner } = require("../middleware/ensureMessageOwner");
+const messageController = require("../controllers/messageControllers");
 
 router.get(
-    '/claim/:claimId',
-    ensureAuth,
-    messageController.getMessagesByClaim
+  "/claim/:claimId",
+  ensureAuth,
+  validateObjectId("claimId"),
+  messageController.getMessagesByClaim,
 );
 router.patch(
-    '/:messageId/read',
-    ensureAuth,
-    messageController.markMessageAsRead
+  "/:messageId/read",
+  ensureAuth,
+  validateObjectId("messageId"),
+  messageController.markMessageAsRead,
 );
 router.post(
-    '/claim/:claimId',
-    ensureAuth,
-    validateMessage,
-    messageController.createMessage
+  "/claim/:claimId",
+  ensureAuth,
+  validateObjectId("claimId"),
+  validateMessage,
+  messageController.createMessage,
 );
 // delete route
 router.delete(
-    '/:id',
-    ensureAuth,
-    ensureMessageOwner,
-    messageController.deleteMessage
+  "/:id",
+  ensureAuth,
+  validateObjectId(),
+  ensureMessageOwner,
+  messageController.deleteMessage,
 );
 
 module.exports = router;

@@ -8,6 +8,7 @@ const passport = require("./src/config/passport");
 const routes = require("./src/routes");
 const authRoutes = require("./src/routes/authRoutes");
 const cors = require("cors");
+const { errorHandler } = require("./src/middleware/errorHandler");
 
 const app = express();
 
@@ -21,7 +22,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(
   cors({
     origin: "*",
-    methods: ["GET", "POST", "PUT", "DELETE"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
@@ -56,11 +57,5 @@ app.use((req, res, next) => {
 });
 
 // GLOBAL ERROR HANDLER
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.status || 500).json({
-    error: err.message || "Internal Server Error",
-  });
-});
-
+app.use(errorHandler);
 module.exports = app;
