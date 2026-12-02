@@ -73,7 +73,7 @@ function validateUpdatePost(req, res, next) {
 
     if (invalidFields.length > 0) {
         return res.status(400).json({
-            message: 'Invalid update fileds',
+            message: 'Invalid update fields',
             fields: invalidFields
         });
     }
