@@ -464,7 +464,7 @@
         ],
         "operationId": "deletePost",
         "summary": "Delete your post",
-        "description": "Deletes a post owned by the signed-in user. Administrators do not bypass ownership checks. Associated claims and messages are not automatically deleted.",
+        "description": "Deletes a post owned by the signed-in user. Administrators do not bypass ownership checks. The post's claims, and the messages on those claims, are deleted with it.",
         "parameters": [
           {
             "name": "id",
@@ -1285,7 +1285,7 @@
             }
           },
           "400": {
-            "description": "Invalid post ID, invalid ownership proof, or returned item.",
+            "description": "Invalid post ID or invalid ownership proof.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1311,11 +1311,6 @@
                       "errors": [
                         "\"proof\" is required"
                       ]
-                    }
-                  },
-                  "returnedItem": {
-                    "value": {
-                      "message": "Cannot claim a returned item"
                     }
                   }
                 }
@@ -1352,14 +1347,23 @@
             }
           },
           "409": {
-            "description": "This user already claimed this post.",
+            "description": "The post was already returned, or this user already claimed it.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 },
-                "example": {
-                  "message": "You already claimed this post"
+                "examples": {
+                  "returnedItem": {
+                    "value": {
+                      "message": "Cannot claim a returned item"
+                    }
+                  },
+                  "duplicateClaim": {
+                    "value": {
+                      "message": "You already claimed this post"
+                    }
+                  }
                 }
               }
             }
@@ -1574,7 +1578,7 @@
             }
           },
           "400": {
-            "description": "Invalid claim ID, invalid ownership proof, or a claim that is no longer pending.",
+            "description": "Invalid claim ID or invalid ownership proof.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1592,11 +1596,6 @@
                       "errors": [
                         "\"proof\" length must be at least 10 characters long"
                       ]
-                    }
-                  },
-                  "claimNotPending": {
-                    "value": {
-                      "message": "Only pending claims can be updated"
                     }
                   }
                 }
@@ -1632,6 +1631,19 @@
               }
             }
           },
+          "409": {
+            "description": "The claim is no longer pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Only pending claims can be updated"
+                }
+              }
+            }
+          },
           "500": {
             "$ref": "#/components/responses/ServerError"
           }
@@ -1643,7 +1655,7 @@
         ],
         "operationId": "deleteClaim",
         "summary": "Delete a claim",
-        "description": "Claimant or administrator only. Permanently deletes the claim rather than marking it withdrawn. Any claim status may be deleted; associated messages are not automatically removed.",
+        "description": "Claimant or administrator only. Permanently deletes the claim rather than marking it withdrawn. Any claim status may be deleted; the claim's messages are deleted with it.",
         "parameters": [
           {
             "name": "id",
@@ -1773,7 +1785,7 @@
             }
           },
           "400": {
-            "description": "Invalid claim ID, invalid decision, invalid review note, or a claim that is no longer pending.",
+            "description": "Invalid claim ID, invalid decision, or invalid review note.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1799,11 +1811,6 @@
                       "errors": [
                         "\"reviewNote\" is not allowed to be empty"
                       ]
-                    }
-                  },
-                  "claimNotPending": {
-                    "value": {
-                      "message": "Only pending claims can be reviewed"
                     }
                   }
                 }
@@ -1835,6 +1842,19 @@
                 },
                 "example": {
                   "message": "Claim not found"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The claim was already reviewed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "Only pending claims can be reviewed"
                 }
               }
             }

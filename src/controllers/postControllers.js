@@ -1,5 +1,7 @@
 const mongoose = require("mongoose");
 const Post = require("../models/Post");
+const Claim = require("../models/Claim");
+const Message = require("../models/Message");
 
 const getAllPosts = async (req, res) => {
   try {
@@ -161,6 +163,13 @@ const deletePost = async (req, res) => {
   try {
     const post = req.post;
 
+    // Cascade delete, bottom-up (messages, claims, then the post), so a
+    // failure part-way never leaves orphaned records behind.
+    const claims = await Claim.find({ postId: post._id }).select("_id");
+    const claimIds = claims.map((claim) => claim._id);
+
+    await Message.deleteMany({ claimId: { $in: claimIds } });
+    await Claim.deleteMany({ postId: post._id });
     await post.deleteOne();
 
     return res.status(200).json({

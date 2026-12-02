@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Claim = require("../models/Claim");
 const Post = require("../models/Post");
+const Message = require("../models/Message");
 const isAdmin = (user) => user?.role === "admin";
 
 const isOwner = (ownerId, userId) => String(ownerId) === String(userId);
@@ -207,6 +208,8 @@ const deleteClaim = async (req, res) => {
     const canDelete = isOwner(claim.userId, req.user._id) || isAdmin(req.user);
     if (!canDelete) return res.status(403).json({ message: "Forbidden" });
 
+    // delete the claim's messages first so none are orphaned
+    await Message.deleteMany({ claimId: claim._id });
     await claim.deleteOne();
 
     res.json({

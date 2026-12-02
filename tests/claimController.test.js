@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const Claim = require("../src/models/Claim");
 const Post = require("../src/models/Post");
+const Message = require("../src/models/Message");
 
 const {
   createClaim,
@@ -348,12 +349,38 @@ test("controller allows claimant to delete their claim", async (t) => {
   claim.deleteOne = t.mock.fn(async () => {});
 
   t.mock.method(Claim, "findById", async () => claim);
+  const deleteMessages = t.mock.method(Message, "deleteMany", async () => {});
 
   await deleteClaim(req, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.message, "Claim deleted");
+  // the claim's messages are removed too
+  assert.deepEqual(deleteMessages.mock.calls[0].arguments[0], {
+    claimId: claim._id,
+  });
   assert.equal(claim.deleteOne.mock.callCount(), 1);
+});
+
+test("controller keeps the claim when deleting its messages fails", async (t) => {
+  const { req, res } = createMocks();
+
+  t.mock.method(console, "error", () => {});
+
+  const claim = createMockClaim();
+  claim.deleteOne = t.mock.fn(async () => {});
+
+  t.mock.method(Claim, "findById", async () => claim);
+  t.mock.method(Message, "deleteMany", async () => {
+    throw new Error("Database error");
+  });
+
+  await deleteClaim(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.message, "Server error");
+  // the claim must NOT be deleted if cleanup failed
+  assert.equal(claim.deleteOne.mock.callCount(), 0);
 });
 
 test("controller prevents unauthorized claim deletion", async (t) => {

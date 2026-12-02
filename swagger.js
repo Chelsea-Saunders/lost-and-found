@@ -199,7 +199,7 @@ const paths = {
     }),
     delete: operation({
       tag: "Posts", id: "deletePost", summary: "Delete your post",
-      description: "Deletes a post owned by the signed-in user. Administrators do not bypass ownership checks. Associated claims and messages are not automatically deleted.",
+      description: "Deletes a post owned by the signed-in user. Administrators do not bypass ownership checks. The post's claims, and the messages on those claims, are deleted with it.",
       parameters: [pathId()],
       responses: {
         200: messageResponse("Post deleted.", "Post deleted"),
@@ -323,15 +323,17 @@ const paths = {
       parameters: [pathId("id", "ID of the post being claimed.")], request: "WriteClaim",
       responses: {
         201: response("Claim submitted.", ref("CreateClaimResponse"), { message: "Claim submitted successfully", claim: examples.claim }),
-        400: errorExamples("Invalid post ID, invalid ownership proof, or returned item.", {
+        400: errorExamples("Invalid post ID or invalid ownership proof.", {
           invalidPostId: { message: "Invalid post ID" },
           invalidProof: { message: "Validation error", errors: ['"proof" length must be at least 10 characters long'] },
           missingProof: { message: "Validation error", errors: ['"proof" is required'] },
-          returnedItem: { message: "Cannot claim a returned item" },
         }),
         403: failure("You cannot claim your own post.", "Cannot claim your own post"),
         404: failure("Post not found.", "Post not found"),
-        409: failure("This user already claimed this post.", "You already claimed this post"),
+        409: errorExamples("The post was already returned, or this user already claimed it.", {
+          returnedItem: { message: "Cannot claim a returned item" },
+          duplicateClaim: { message: "You already claimed this post" },
+        }),
       },
     }),
   },
@@ -363,18 +365,18 @@ const paths = {
       parameters: [pathId("id", "ID of the claim whose proof should change.", examples.claim._id)], request: "WriteClaim",
       responses: {
         200: response("Updated claim.", ref("Claim"), examples.claim),
-        400: errorExamples("Invalid claim ID, invalid ownership proof, or a claim that is no longer pending.", {
+        400: errorExamples("Invalid claim ID or invalid ownership proof.", {
           invalidClaimId: { message: "Invalid claim ID" },
           invalidProof: { message: "Validation error", errors: ['"proof" length must be at least 10 characters long'] },
-          claimNotPending: { message: "Only pending claims can be updated" },
         }),
         403: failure("The caller is neither the claimant nor an administrator.", "Forbidden"),
         404: failure("Claim not found.", "Claim not found"),
+        409: failure("The claim is no longer pending.", "Only pending claims can be updated"),
       },
     }),
     delete: operation({
       tag: "Claims", id: "deleteClaim", summary: "Delete a claim",
-      description: "Claimant or administrator only. Permanently deletes the claim rather than marking it withdrawn. Any claim status may be deleted; associated messages are not automatically removed.",
+      description: "Claimant or administrator only. Permanently deletes the claim rather than marking it withdrawn. Any claim status may be deleted; the claim's messages are deleted with it.",
       parameters: [pathId("id", "ID of the claim to delete.", examples.claim._id)],
       responses: {
         200: messageResponse("Claim deleted.", "Claim deleted"),
@@ -391,14 +393,14 @@ const paths = {
       parameters: [pathId("id", "ID of the claim to approve or reject.", examples.claim._id)], request: "ReviewClaim",
       responses: {
         200: response("Reviewed claim.", ref("Claim"), { ...examples.claim, status: "approved", reviewNote: "Ownership confirmed.", reviewedAt: "2026-11-19T15:15:00.000Z", reviewedBy: examples.post.user, updatedAt: "2026-11-19T15:15:00.000Z" }),
-        400: errorExamples("Invalid claim ID, invalid decision, invalid review note, or a claim that is no longer pending.", {
+        400: errorExamples("Invalid claim ID, invalid decision, or invalid review note.", {
           invalidClaimId: { message: "Invalid claim ID" },
           invalidDecision: { message: "Validation error", errors: ['"status" must be one of [approved, rejected]'] },
           invalidReviewNote: { message: "Validation error", errors: ['"reviewNote" is not allowed to be empty'] },
-          claimNotPending: { message: "Only pending claims can be reviewed" },
         }),
         403: failure("Only the post owner or an administrator may review this claim.", "Forbidden"),
         404: failure("Claim or associated post not found.", "Claim not found"),
+        409: failure("The claim was already reviewed.", "Only pending claims can be reviewed"),
       },
     }),
   },
