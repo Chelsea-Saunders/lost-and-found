@@ -170,20 +170,29 @@ const paths = {
   "/post/{id}": {
     get: operation({
       tag: "Posts", id: "getPost", public: true, summary: "Get a post",
-      description: "Returns a single post. Available to everyone. A malformed ID currently produces 500 rather than 400.",
+      description: "Returns a single post. Available to everyone. Malformed post IDs return 400.",
       parameters: [pathId()],
       responses: {
         200: response("Post details.", ref("Post"), examples.post),
+        400: failure("Invalid post ID.", "Invalid post ID"),
         404: failure("Post not found.", "Post not found"),
       },
     }),
     put: operation({
       tag: "Posts", id: "updatePost", summary: "Update your post",
-      description: "Owner only; administrators do not bypass ownership checks. Submit only fields to change. **Current limitation:** changes are not persisted. Supplying a recognized update field currently returns 500; an empty JSON object returns 200 with an empty body. A category-only update is also incorrectly rejected with 400.",
+      description: "Owner only; administrators do not bypass ownership checks. Submit at least one supported field to change. Category-only updates are supported. Omitted fields remain unchanged. Successful updates are saved to MongoDB.",
       parameters: [pathId()], request: "UpdatePost",
       responses: {
-        200: { description: "Empty response when an empty JSON object is submitted. No changes are saved by the current handler." },
-        400: failure("Invalid post ID or update fields.", "Invalid status"),
+        200: response("Post updated and saved.", ref("Post"), { ...examples.post, title: "Updated post title" }),
+        400: errorExamples("Invalid post ID or update fields.", {
+          invalidPostId: { message: "invalid post ID" },
+          emptyUpdate: { message: "At least one field must be provided" },
+          unknownField: { message: "Invalid update fields" },
+          invalidTitle: { message: "Title cannot be empty" },
+          invalidContent: { message: "Content cannot be empty" },
+          invalidCategory: { message: "Invalid category" },
+          invalidStatus: { message: "Invalid status" },
+        }),
         403: failure("The current user does not own the post.", "Forbidden: This is not your post."),
         404: failure("Post not found.", "Post not found"),
       },
@@ -203,11 +212,15 @@ const paths = {
   "/post/{id}/status": {
     patch: operation({
       tag: "Posts", id: "updatePostStatus", summary: "Update your post's status",
-      description: "Saves the status of a post owned by the signed-in user. Accepts lost, found, or returned. Administrators do not bypass ownership checks.",
+      description: "Saves the status of a post owned by the signed-in user. Accepts only the status field, with a value of lost, found, or returned. Administrators do not bypass ownership checks.",
       parameters: [pathId()], request: "UpdatePostStatus",
       responses: {
-        200: response("Post status saved.", object({ message: { type: "string" }, item: ref("Post") }, ["message", "item"]), { message: "Status updated successfully", item: { ...examples.post, status: "returned" } }),
-        400: failure("Invalid post ID or status.", "Invalid status. Must be one of: lost, found, returned"),
+        200: response("Post status saved.", object({ message: { type: "string" }, post: ref("Post") }, ["message", "post"]), { message: "Status updated successfully", post: { ...examples.post, status: "returned" } }),
+        400: errorExamples("Invalid post ID or status update.", {
+          invalidPostId: { message: "invalid post ID" },
+          invalidStatus: { message: "Invalid status" },
+          invalidBody: { message: "Provide only a valid status: lost, found or returned" },
+        }),
         403: failure("The current user does not own the post.", "Forbidden: This is not your post."),
         404: failure("Post not found.", "Post not found"),
       },
@@ -216,7 +229,7 @@ const paths = {
   "/users": {
     get: operation({
       tag: "Users", id: "listUsers", summary: "List user profiles",
-      description: "Administrator only. Returns public profile fields, sorted by createdAt descending. Provider identifiers are excluded. createdAt may be absent because the User model does not currently generate timestamps.",
+      description: "Administrator only. Returns public profile fields, sorted by createdAt descending. Provider identifiers are excluded. The User model generates timestamps automatically. Older records may lack createdAt.",
       responses: {
         200: response("User profiles.", arrayOf("User"), [examples.user]),
         403: failure("Administrator role required.", "Forbidden: Admins only"),
@@ -275,11 +288,20 @@ const paths = {
   "/users/{id}/role": {
     patch: operation({
       tag: "Users", id: "updateUserRole", summary: "Change a user's role",
-      description: "Administrator only. Accepts user or admin. **Current limitation:** valid update requests currently fail with 500 before the target user is loaded. Role changes and the final-administrator safeguard are not currently operational.",
+      description: "Administrator only. Accepts user or admin. Saves the requested role. Requesting the existing role succeeds without changing it. Demoting the last administrator is blocked with 409.",
       parameters: [pathId("id", "ID of the user whose role should change.", examples.user._id)], request: "UpdateRole",
       responses: {
-        400: failure("Invalid user ID or role.", "Role must be user or admin"),
+        200: response("User role updated successfully.", ref("UpdateRoleResponse"), {
+          message: "User role updated successfully",
+          user: { ...examples.user, role: "admin" },
+        }),
+        400: errorExamples("Invalid user ID or role.", {
+          invalidUserId: { message: "Invalid user ID" },
+          invalidRole: { message: "Role must be user or admin" },
+        }),
         403: failure("Administrator role required.", "Forbidden: Admins only"),
+        404: failure("User not found.", "User not found"),
+        409: failure("The last administrator cannot be demoted.", "Cannot demote the last admin"),
       },
     }),
   },
@@ -451,10 +473,10 @@ const document = {
       "API reference for 23 collection operations: Posts, Users, Claims, and Messages. The post API is mounted at `/post`. Send JSON request bodies with Content-Type: application/json. IDs are 24-character MongoDB ObjectIds; timestamps are ISO 8601 UTC strings. Response examples illustrate the documented structure; replace example IDs with IDs from your database before sending requests.",
       "### Authentication flow",
       "1. Open [login options](/login) and choose Google or GitHub. Login starts at `GET /auth/google` or `GET /auth/github` and opens in a new tab. The provider must be configured for this API origin.",
-      "2. The provider returns to `/auth/google/callback` or `/auth/github/callback`. Successful login creates a browser session and redirects to `GET /auth/me`, which returns the account ID and display name. Authentication failure returns `401` at `/auth/failure`.",
+      "2. The provider returns to `/auth/google/callback` or `/auth/github/callback`. Successful login creates a browser session and redirects to `GET /auth/me`, which returns the account ID, display name, email, and role. Authentication failure returns `401` at `/auth/failure`.",
       "3. Return to Swagger on the same origin in the same browser. Requests use the HttpOnly `connect.sid` session cookie automatically. Use `GET /users/me` to read your full public profile. Access requirements and role restrictions are described on each operation; missing authentication returns `401` and insufficient permissions return `403`.",
       "4. End the login with `POST /auth/logout`. Authentication routes are described here while the operation list stays grouped by collection. The API navigation page and Swagger documentation are public.",
-      "Current handler limitations are stated on the affected operations. Profile deletion preserves related records and returns `409` until those references are removed.",
+      "Validation rules and error responses are documented for each operation. Profile deletion preserves related records and returns `409` while those references exist.",
     ].join("\n\n"),
   },
   servers: [{ url: "/", description: "Current API origin" }],
@@ -484,15 +506,22 @@ const document = {
         description: "The server assigns the owner. Only title, content, category, and status are used; other input fields are ignored.",
         example: { title: examples.post.title, content: examples.post.content, category: "jewelry", status: "found" },
       },
-      UpdatePost: { ...object(postFields), description: "All fields are optional. See the operation's current persistence and validation limitations before sending an update.", example: { title: "Silver ring returned to its owner", status: "returned" } },
+      UpdatePost: {
+        ...object(postFields),
+        minProperties: 1,
+        additionalProperties: false,
+        description: "Supply at least one supported field. Omitted fields remain unchanged. Unknown fields are rejected.",
+        example: { title: "Silver ring returned to its owner", status: "returned" },
+      },
       UpdatePostStatus: {
         ...object({ status: postFields.status }, ["status"]),
-        description: "The status to save on the current user's post.",
+        additionalProperties: false,
+        description: "Supply only the status field to save on the current user's post.",
         example: { status: "returned" },
       },
       User: {
         ...object({ _id: ref("ObjectId"), name: { type: "string", description: "User's display name." }, email: { type: "string", format: "email", nullable: true, description: "Email address, when available." }, role, createdAt: dateTime }, ["_id", "name", "role"]),
-        description: "Public profile fields selected by /users endpoints. createdAt may be absent because automatic timestamps are not enabled on the User model.",
+        description: "Public profile fields selected by /users endpoints. User timestamps are generated automatically, but older records may lack createdAt. updatedAt is not included in public profile responses.",
         example: examples.user,
       },
       UpdateProfile: {
@@ -506,6 +535,15 @@ const document = {
         example: { name: "Alex Morgan", email: "alex.morgan@example.com" },
       },
       UpdateRole: { ...object({ role: { ...role, description: "Requested application role." } }, ["role"]), example: { role: "user" } },
+      UpdateRoleResponse: object({
+        message: { type: "string" },
+        user: object({
+          _id: ref("ObjectId"),
+          name: { type: "string" },
+          email: { type: "string", format: "email", nullable: true },
+          role,
+        }, ["_id", "name", "role"]),
+      }, ["message", "user"]),
       Claim: {
         ...object({
           _id: ref("ObjectId"), postId: ref("ObjectId"), userId: ref("ObjectId"),

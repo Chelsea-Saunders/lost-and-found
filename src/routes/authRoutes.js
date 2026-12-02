@@ -28,29 +28,40 @@ router.get("/failure", (req, res) => {
 
 // Check wheter a user is currently logged in
 router.get("/me", (req, res) => {
-  if (!req.isAuthenticated()) {
+  if (!req.isAuthenticated() || !req.user) {
     return res.status(401).json({
-      message: "Not authenticated",
+      message: 'Not authenticated'
     });
   }
-
   return res.status(200).json({
-    message: "Authenticated",
+    message: 'Authenticated',
     user: {
       id: req.user.id,
       displayName: req.user.name,
-    },
+      email: req.user.email,
+      role: req.user.role
+    }
   });
 });
 
 //Log out and destroy the session
-router.post("/logout", (req, res, next) => {
+router.post("/logout", ensureAuth, (req, res, next) => {
   req.logout((err) => {
     if (err) return next(err);
 
-    res.clearCookie("connect.sid");
-    return res.status(200).json({
-      message: "Logged out successfully",
+    req.session.destroy((sessionErr) => {
+      if (sessionErr) return next(sessionErr);
+
+      res.clearCookie('connect.sid', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/'
+      });
+
+      return res.status(200).json({
+        message: 'Logged out successfully'
+      });
     });
   });
 });

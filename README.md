@@ -1,7 +1,7 @@
 # CSE341-Final
 
 ## OVERVIEW
-Our Lost and Found API lets community members browse lost and found posts, submit private ownership claims, and exchange messages about a claim. Visitors can search public posts. Google or GitHub login creates a browser session for protected operations. Signed-in users can manage their own profiles; post owners and administrators can review ownership claims. The mounted collection routes and current implementation limitations are documented at `/api-docs/`.
+Our Lost and Found API lets community members browse lost and found posts, submit private ownership claims, and exchange messages about a claim. Visitors can search public posts. Google or GitHub login creates a browser session for protected operations. Signed-in users can manage their own profiles; post owners and administrators can review ownership claims. The mounted collection routes, validation rules, and access requirements are documented at `/api-docs/`.
 
 ## KEY FEATURES
 - Public post browsing, keyword search, and category, status, and date filters
@@ -34,7 +34,7 @@ The collection API uses these models:
 | Collection | Fields and relationships |
 | --- | --- |
 | `posts` | `_id`, `user` (owner ID), `title`, `content`, `category`, `status`, `createdAt`, `updatedAt`. Categories: `jewelry`, `household`, `pet`, `clothing`, `other`. Statuses: `lost`, `found`, `returned`. |
-| `users` | `_id`, `name`, optional `email`, provider identifiers `googleId`/`githubId`, and `role` (`user` or `admin`). Public profile responses exclude provider identifiers. `createdAt` is selected when present, but automatic user timestamps are not currently enabled. |
+| `users` | `_id`, `name`, optional `email`, provider identifiers `googleId`/`githubId`, and `role` (`user` or `admin`). The model automatically maintains `createdAt` and `updatedAt`. Public profile responses exclude provider identifiers and include `createdAt` when present. Older records may lack timestamps. |
 | `claims` | `_id`, `postId`, `userId` (claimant), private `proof` (10–1,000 characters), `status` (`pending`, `approved`, `rejected`), `reviewNote`, `reviewedAt`, `reviewedBy`, `createdAt`, `updatedAt`. |
 | `messages` | `_id`, `claimId`, `senderId`, `content` (1–5,000 characters after trimming), optional `readAt`, `createdAt`, `updatedAt`. |
 
@@ -62,9 +62,9 @@ The current API exposes **23 collection operations**, documented in Swagger. `/p
 | GET | `/post` | Public. Lists/searches posts; optional `search`, `category`, `status`, `startDate`, and `endDate` filters. No pagination. |
 | GET | `/post/:id` | Public. Retrieves one post. |
 | POST | `/post` | Signed in. Creates a lost/found post owned by the current user. |
-| PUT | `/post/:id` | Owner only. Current persistence limitation is described below and in Swagger. |
+| PUT | `/post/:id` | Owner only. Updates and saves the supplied title, content, category, or status fields. |
 | DELETE | `/post/:id` | Owner only. Permanently deletes the post. |
-| PATCH | `/post/:id/status` | Owner only. Saves `lost`, `found`, or `returned`. |
+| PATCH | `/post/:id/status` | Owner only. Accepts only the status field and saves `lost`, `found`, or `returned`. |
 
 ### Users
 
@@ -75,7 +75,7 @@ The current API exposes **23 collection operations**, documented in Swagger. `/p
 | PUT | `/users/me` | Signed in. Updates your `name`, `email`, or both. |
 | DELETE | `/users/me` | Signed in. Deletes your unreferenced account and ends the current session; returns `409` for related records or the last administrator. |
 | GET | `/users/:id` | The same user or an administrator. Returns a public profile. |
-| PATCH | `/users/:id/role` | Administrator only. Current handler limitation is described below and in Swagger. |
+| PATCH | `/users/:id/role` | Administrator only. Changes a user's role to user or admin. Demoting the last administrator returns `409`. |
 
 Profile updates require a nonempty JSON object. Only `name` and `email` are accepted; omitted fields stay unchanged. Names are trimmed and limited to 1–100 characters. Emails are trimmed, lowercased, validated, limited to 254 characters, and must be unique. Attempts to change roles, IDs, passwords, provider identifiers, or other unknown fields return `400`; an email conflict returns `409`.
 
@@ -112,7 +112,7 @@ Authentication routes are explained here and in the Swagger introduction. The Sw
 | GET | `/auth/google/callback` | Google callback; success redirects to `/auth/me`. |
 | GET | `/auth/github` | Starts GitHub login. |
 | GET | `/auth/github/callback` | GitHub callback; success redirects to `/auth/me`. |
-| GET | `/auth/me` | Returns session status plus user ID/display name, or `401` when signed out. |
+| GET | `/auth/me` | Returns session status, user ID, display name, email, and role, or `401` when signed out. |
 | GET | `/auth/failure` | Returns an OAuth failure with `401`. |
 | POST | `/auth/logout` | Ends the current login and clears the browser cookie. |
 
@@ -129,15 +129,16 @@ Protected routes return `401` without a session and `403` when the account lacks
 
 ### Other mounted administrator routes
 
-`GET /admin/users`, `GET /admin/users/:id`, and `PATCH /admin/users/:id/role` are administrator-only routes. They remain outside the collection Swagger operation list.
+`GET /admin/users`, `GET /admin/users/:id`, and `PATCH /admin/users/:id/role` are administrator-only routes. They use the same user-management handlers as the corresponding `/users` routes, including role validation and last-administrator protection. They remain outside the collection Swagger operation list.
 
-### Current implementation limitations
+### Validation and error handling
 
-- `PUT /post/:id` does not persist updates; its handler reads `req.item` while the ownership middleware sets `req.post`, and its save call is disabled. A category-only update is also incorrectly rejected. Use Swagger's operation notes when testing.
-- `PATCH /users/:id/role` currently fails on otherwise valid requests because of existing handler typos. Its Swagger description records this limitation.
-- `GET /post/:id` returns `500` for a malformed ID. Other validation and error responses are documented per operation.
-
-These existing handlers are unchanged by the self-service profile implementation.
+- Post updates require at least one supported field: `title`, `content`, `category`, or `status`. Category-only updates are supported. Omitted fields remain unchanged, and successful updates are saved to MongoDB.
+- Empty post updates, unsupported fields, invalid categories, invalid statuses, and malformed post IDs return `400`.
+- Both role-management routes accept `user` or `admin` and require administrator authorization. Demoting the last administrator returns `409`.
+- Protected operations return `401` when authentication is required and `403` when permission is denied.
+- Missing records return `404`, conflicts return `409`, and unexpected server or database failures return `500`.
+- User timestamps are generated automatically. Existing records are not retroactively backfilled.
 
 ## Local environment
 
@@ -180,3 +181,7 @@ git merge feature/name-of-new-branch     // merge branches
 git push origin main       // push to main github page
 
 git branch -d feature /name-of-new-branch // if you decide to delete branch later
+
+
+## AI Usage for test runners:
+https://chatgpt.com/share/6b07b39a-d690-83e8-9a50-cbbc27a1b998

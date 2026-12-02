@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Post = require("../models/Post");
 
 const getAllPosts = async (req, res) => {
@@ -54,15 +55,26 @@ const getAllPosts = async (req, res) => {
 
 const getPostById = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid post ID",
+      });
+    }
+
     const post = await Post.findById(req.params.id);
 
     if (!post) {
-      return res.status(404).json({ message: "Post not found" });
+      return res.status(404).json({
+        message: "Post not found",
+      });
     }
-    res.json(post);
+    res.status(200).json(post);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+
+    res.status(500).json({
+      message: "Server error",
+    });
   }
 };
 
@@ -100,29 +112,30 @@ const createPost = async (req, res) => {
   }
 };
 
-const updatePost = async (req, res, next) => {
+const updatePost = async (req, res) => {
   try {
     const { title, content, category, status } = req.body;
-    const post = req.post;
 
-    if (!post) {
-      return res.status(404).json({
-        message: "Post not found",
+    if (
+      status !== undefined &&
+      !["lost", "found", "returned"].includes(status)
+    ) {
+      return res.status(400).json({
+        message: "Invalid status",
       });
     }
+
+    const post = req.post;
 
     if (title !== undefined) {
       post.title = title;
     }
-
     if (content !== undefined) {
       post.content = content;
     }
-
     if (category !== undefined) {
       post.category = category;
     }
-
     if (status !== undefined) {
       post.status = status;
     }
@@ -131,27 +144,34 @@ const updatePost = async (req, res, next) => {
 
     return res.status(200).json(post);
   } catch (err) {
-    next(err);
+    console.error(err);
+
+    if (err.name === "ValidationError") {
+      return res.status(400).json({
+        message: err.message,
+      });
+    }
+    res.status(500).json({
+      message: "Server error",
+    });
   }
 };
 
 const deletePost = async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
+    const post = req.post;
 
-    if (!post) {
-      return res.status(404).json({ message: "Post not found" });
-    }
-    if (String(post.user) !== String(req.user._id)) {
-      return res.status(403).json({ message: "Forbidden" });
-    }
+    await post.deleteOne();
 
-    await Post.findByIdAndDelete(req.params.id);
-
-    res.json({ message: "Post deleted" });
+    return res.status(200).json({
+      message: "Post deleted",
+    });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+
+    res.status(500).json({
+      message: "Server error",
+    });
   }
 };
 

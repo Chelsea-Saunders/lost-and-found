@@ -24,7 +24,7 @@ async function ensurePostOwner(req, res, next) {
         });
 
     }
-    // admins: bypass ownership check
+    // Only the post owner can modify or delete the post.
     if (String(post.user) !== String(req.user._id)) {
         return res.status(403).json({
             message: 'Forbidden: This is not your post.'

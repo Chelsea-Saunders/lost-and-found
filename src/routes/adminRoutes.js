@@ -1,18 +1,17 @@
 const express = require("express");
 const router = express.Router();
 const { validateObjectId } = require("../middleware/validateObjectId");
-
 const { ensureAuth, ensureAdmin } = require("../middleware/auth");
-const adminController = require("../controllers/adminControllers");
+const userController = require("../controllers/userControllers");
 
-router.get("/users", ensureAuth, ensureAdmin, adminController.getAllUsers);
+router.get("/users", ensureAuth, ensureAdmin, userController.getAllUsers);
 
 router.get(
   "/users/:id",
   ensureAuth,
-  validateObjectId(),
   ensureAdmin,
-  adminController.getUserById,
+  validateObjectId(),
+  userController.getUserById,
 );
 
 router.patch(
@@ -20,7 +19,7 @@ router.patch(
   ensureAuth,
   ensureAdmin,
   validateObjectId(),
-  adminController.updateUserRole,
+  userController.updateUserRole,
 );
 
 module.exports = router;
