@@ -24,14 +24,16 @@ const canAccessClaim = async (claim, userId) => {
 
 // create new message
 const createMessage = async (req, res) => {
+    let session;
+
     try {
         const userId = req.user?._id;
         const { claimId } = req.params;
-        const { content } = req.body
+        const { content } = req.body || {};
 
         if (!userId) {
-            return res.status(401).json({ 
-                message: 'Authentication required' 
+            return res.status(401).json({
+                message: 'Authentication required'
             });
         }
 
@@ -40,8 +42,8 @@ const createMessage = async (req, res) => {
                 message: 'Invalid claim Id'
             });
         }
-        // validate message content
-        if(
+
+        if (
             typeof content !== 'string' ||
             !content.trim() ||
             content.trim().length > 5000
@@ -50,27 +52,68 @@ const createMessage = async (req, res) => {
                 message: 'Message must contain 1-5000 characters'
             });
         }
-        const claim = await Claim.findById(claimId);
 
-        if(!claim) {
-            return res.status(404).json({
-                message: 'Claim not found'
-            });
-        }
+        session = await mongoose.startSession();
 
-        if (!(await canAccessClaim(claim, userId))) {
-            return res.status(403).json({
-                message: 'Access Denied'
-            });
-        }
+        const result = await session.withTransaction(async () => {
+            const claim = await Claim.findById(claimId)
+                .session(session);
 
-        const message = await Message.create({
-            claimId,
-            senderId: userId,
-            content: content.trim()
+            if (!claim) {
+                return {
+                    status: 404,
+                    body: { message: 'Claim not found' }
+                };
+            }
+
+            const post = await Post.findById(claim.postId)
+                .session(session);
+
+            if (!post) {
+                return {
+                    status: 404,
+                    body: { message: 'Post not found' }
+                };
+            }
+
+            const isClaimant =
+                String(claim.userId) === String(userId);
+
+            const isPostOwner =
+                String(post.user) === String(userId);
+
+            if (!isClaimant && !isPostOwner) {
+                return {
+                    status: 403,
+                    body: { message: 'Access Denied' }
+                };
+            }
+
+            // Coordinate message creation with concurrent claim deletion.
+            await Claim.updateOne(
+                { _id: claim._id },
+                { $inc: { __v: 1 } },
+                { session, timestamps: false }
+            );
+
+            const [message] = await Message.create(
+                [
+                    {
+                        claimId,
+                        senderId: userId,
+                        content: content.trim()
+                    }
+                ],
+                { session }
+            );
+
+            return {
+                status: 201,
+                body: message
+            };
         });
 
-        return res.status(201).json(message);
+        return res.status(result.status).json(result.body);
 
     } catch (err) {
         console.error('Create message error', err);
@@ -80,9 +123,15 @@ const createMessage = async (req, res) => {
                 message: 'Invalid message data'
             });
         }
-        res.status(500).json({ 
-            message: 'Server error' 
+
+        return res.status(500).json({
+            message: 'Server error'
         });
+
+    } finally {
+        if (session) {
+            await session.endSession();
+        }
     }
 };
 

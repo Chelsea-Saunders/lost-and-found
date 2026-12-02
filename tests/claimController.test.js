@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
 const Claim = require("../src/models/Claim");
 const Post = require("../src/models/Post");
 const Message = require("../src/models/Message");
@@ -14,7 +15,7 @@ const {
   updateClaimStatus,
 } = require("../src/controllers/claimControllers");
 
-// "mock" id's
+// Mock IDs
 const postId = "507f1f77bcf86cd799439011";
 const claimId = "507f1f77bcf86cd799439012";
 const claimantId = "507f1f77bcf86cd799439013";
@@ -23,7 +24,7 @@ const otherUserId = "507f1f77bcf86cd799439015";
 
 const proof = "The item has my initials engraved on it.";
 
-// "mock" requrest and response objects
+// Mock request and response objects
 function createMocks({
   id = claimId,
   userId = claimantId,
@@ -54,7 +55,7 @@ function createMocks({
   return { req, res };
 }
 
-// "mock" post
+// Mock post
 function createPost(status = "found") {
   return {
     _id: postId,
@@ -63,7 +64,7 @@ function createPost(status = "found") {
   };
 }
 
-// "mock" clai
+// Mock claim
 function createMockClaim(status = "pending") {
   return {
     _id: claimId,
@@ -74,7 +75,44 @@ function createMockClaim(status = "pending") {
   };
 }
 
-// CREATE CLAIM TEST
+// Mock MongoDB transaction
+function mockTransaction(t) {
+  const session = {
+    withTransaction: t.mock.fn(async (callback) => callback()),
+    endSession: t.mock.fn(async () => {}),
+  };
+
+  const startSession = t.mock.method(
+    mongoose,
+    "startSession",
+    async () => session
+  );
+
+  return { session, startSession };
+}
+
+// Mock post lookup and coordination write
+function mockClaimCreation(t, session, post = createPost()) {
+  const sessionQuery = t.mock.fn(async (receivedSession) => {
+    assert.equal(receivedSession, session);
+    return post;
+  });
+
+  const findById = t.mock.method(Post, "findById", () => ({
+    session: sessionQuery,
+  }));
+
+  const updateOne = t.mock.method(Post, "updateOne", async () => ({
+    acknowledged: true,
+    matchedCount: 1,
+    modifiedCount: 1,
+  }));
+
+  return { findById, sessionQuery, updateOne };
+}
+
+// CREATE CLAIM TESTS
+
 test("controller create a claim successfully", async (t) => {
   const { req, res } = createMocks({
     id: postId,
@@ -82,10 +120,16 @@ test("controller create a claim successfully", async (t) => {
   });
 
   const claim = createMockClaim();
+  const { session, startSession } = mockTransaction(t);
 
-  t.mock.method(Post, "findById", async () => createPost());
+  const { findById, sessionQuery, updateOne } =
+    mockClaimCreation(t, session);
 
-  const create = t.mock.method(Claim, "create", async () => claim);
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => [claim]
+  );
 
   await createClaim(req, res);
 
@@ -95,23 +139,51 @@ test("controller create a claim successfully", async (t) => {
     claim,
   });
 
-  assert.deepEqual(create.mock.calls[0].arguments[0], {
-    postId,
-    userId: claimantId,
-    proof,
-  });
+  assert.equal(startSession.mock.callCount(), 1);
+  assert.equal(session.withTransaction.mock.callCount(), 1);
+
+  assert.deepEqual(
+    findById.mock.calls[0].arguments,
+    [postId]
+  );
+
+  assert.equal(sessionQuery.mock.callCount(), 1);
+
+  assert.equal(updateOne.mock.callCount(), 1);
+  assert.deepEqual(updateOne.mock.calls[0].arguments, [
+    { _id: postId },
+    { $inc: { __v: 1 } },
+    { session, timestamps: false },
+  ]);
+
+  assert.equal(create.mock.callCount(), 1);
+  assert.deepEqual(create.mock.calls[0].arguments, [
+    [
+      {
+        postId,
+        userId: claimantId,
+        proof,
+      },
+    ],
+    { session },
+  ]);
+
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
-test("controller rejects an invalid post ID", async () => {
+test("controller rejects an invalid post ID", async (t) => {
   const { req, res } = createMocks({
     id: "invalid-id",
     body: { proof },
   });
 
+  const { startSession } = mockTransaction(t);
+
   await createClaim(req, res);
 
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.message, "Invalid post ID");
+  assert.equal(startSession.mock.callCount(), 0);
 });
 
 test("controller returns 404 when post does not exist", async (t) => {
@@ -120,12 +192,23 @@ test("controller returns 404 when post does not exist", async (t) => {
     body: { proof },
   });
 
-  t.mock.method(Post, "findById", async () => null);
+  const { session } = mockTransaction(t);
+
+  const { updateOne } = mockClaimCreation(t, session, null);
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => {}
+  );
 
   await createClaim(req, res);
 
   assert.equal(res.statusCode, 404);
   assert.equal(res.body.message, "Post not found");
+  assert.equal(updateOne.mock.callCount(), 0);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 test("controller rejects claims on returned items", async (t) => {
@@ -134,15 +217,27 @@ test("controller rejects claims on returned items", async (t) => {
     body: { proof },
   });
 
-  t.mock.method(Post, "findById", async () => createPost("returned"));
+  const { session } = mockTransaction(t);
 
-  const create = t.mock.method(Claim, "create", async () => {});
+  const { updateOne } = mockClaimCreation(
+    t,
+    session,
+    createPost("returned")
+  );
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => {}
+  );
 
   await createClaim(req, res);
 
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.message, "Cannot claim a returned item");
+  assert.equal(updateOne.mock.callCount(), 0);
   assert.equal(create.mock.callCount(), 0);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 test("controller prevents users from claiming their own posts", async (t) => {
@@ -152,12 +247,23 @@ test("controller prevents users from claiming their own posts", async (t) => {
     body: { proof },
   });
 
-  t.mock.method(Post, "findById", async () => createPost());
+  const { session } = mockTransaction(t);
+
+  const { updateOne } = mockClaimCreation(t, session);
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => {}
+  );
 
   await createClaim(req, res);
 
   assert.equal(res.statusCode, 403);
   assert.equal(res.body.message, "Cannot claim your own post");
+  assert.equal(updateOne.mock.callCount(), 0);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 test("controller rejects duplicate claims", async (t) => {
@@ -166,7 +272,9 @@ test("controller rejects duplicate claims", async (t) => {
     body: { proof },
   });
 
-  t.mock.method(Post, "findById", async () => createPost());
+  const { session } = mockTransaction(t);
+
+  mockClaimCreation(t, session);
 
   t.mock.method(Claim, "create", async () => {
     const error = new Error("Duplicate claim");
@@ -178,6 +286,119 @@ test("controller rejects duplicate claims", async (t) => {
 
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.message, "You already claimed this post");
+  assert.equal(session.endSession.mock.callCount(), 1);
+});
+
+test("controller does not create a claim when the parent coordination write fails", async (t) => {
+  const { req, res } = createMocks({
+    id: postId,
+    body: { proof },
+  });
+
+  t.mock.method(console, "error", () => {});
+
+  const { session } = mockTransaction(t);
+
+  t.mock.method(Post, "findById", () => ({
+    session: async () => createPost(),
+  }));
+
+  const updateOne = t.mock.method(
+    Post,
+    "updateOne",
+    async () => {
+      throw new Error("Parent coordination write failed");
+    }
+  );
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => {}
+  );
+
+  await createClaim(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.message, "Server error");
+  assert.equal(updateOne.mock.callCount(), 1);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(session.endSession.mock.callCount(), 1);
+});
+
+test("controller returns 500 when the claim creation session cannot start", async (t) => {
+  const { req, res } = createMocks({
+    id: postId,
+    body: { proof },
+  });
+
+  t.mock.method(console, "error", () => {});
+
+  const startSession = t.mock.method(
+    mongoose,
+    "startSession",
+    async () => {
+      throw new Error("Session startup failed");
+    }
+  );
+
+  const findById = t.mock.method(
+    Post,
+    "findById",
+    () => {}
+  );
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => {}
+  );
+
+  await createClaim(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.message, "Server error");
+  assert.equal(startSession.mock.callCount(), 1);
+  assert.equal(findById.mock.callCount(), 0);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("controller does not return success when claim creation fails to commit", async (t) => {
+  const { req, res } = createMocks({
+    id: postId,
+    body: { proof },
+  });
+
+  t.mock.method(console, "error", () => {});
+
+  const session = {
+    withTransaction: t.mock.fn(async (callback) => {
+      await callback();
+      throw new Error("Transaction commit failed");
+    }),
+    endSession: t.mock.fn(async () => {}),
+  };
+
+  t.mock.method(
+    mongoose,
+    "startSession",
+    async () => session
+  );
+
+  mockClaimCreation(t, session);
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => [createMockClaim()]
+  );
+
+  await createClaim(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.message, "Server error");
+  assert.equal(create.mock.callCount(), 1);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 // GET ALL CLAIMS TESTS
@@ -346,20 +567,49 @@ test("controller allows claimant to delete their claim", async (t) => {
   const { req, res } = createMocks();
 
   const claim = createMockClaim();
-  claim.deleteOne = t.mock.fn(async () => {});
+  const deletionOrder = [];
+
+  const { session, startSession } = mockTransaction(t);
+
+  claim.deleteOne = t.mock.fn(async () => {
+    deletionOrder.push("claim");
+  });
 
   t.mock.method(Claim, "findById", async () => claim);
-  const deleteMessages = t.mock.method(Message, "deleteMany", async () => {});
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {
+      deletionOrder.push("messages");
+    }
+  );
 
   await deleteClaim(req, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.message, "Claim deleted");
-  // the claim's messages are removed too
-  assert.deepEqual(deleteMessages.mock.calls[0].arguments[0], {
-    claimId: claim._id,
-  });
+
+  assert.equal(startSession.mock.callCount(), 1);
+  assert.equal(session.withTransaction.mock.callCount(), 1);
+
+  assert.equal(deleteMessages.mock.callCount(), 1);
+  assert.deepEqual(deleteMessages.mock.calls[0].arguments, [
+    { claimId: claim._id },
+    { session },
+  ]);
+
   assert.equal(claim.deleteOne.mock.callCount(), 1);
+  assert.deepEqual(claim.deleteOne.mock.calls[0].arguments, [
+    { session },
+  ]);
+
+  assert.deepEqual(deletionOrder, [
+    "messages",
+    "claim",
+  ]);
+
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 test("controller keeps the claim when deleting its messages fails", async (t) => {
@@ -367,30 +617,179 @@ test("controller keeps the claim when deleting its messages fails", async (t) =>
 
   t.mock.method(console, "error", () => {});
 
+  const { session } = mockTransaction(t);
+
   const claim = createMockClaim();
   claim.deleteOne = t.mock.fn(async () => {});
 
   t.mock.method(Claim, "findById", async () => claim);
-  t.mock.method(Message, "deleteMany", async () => {
-    throw new Error("Database error");
-  });
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {
+      throw new Error("Database error");
+    }
+  );
 
   await deleteClaim(req, res);
 
   assert.equal(res.statusCode, 500);
   assert.equal(res.body.message, "Server error");
-  // the claim must NOT be deleted if cleanup failed
+  assert.equal(deleteMessages.mock.callCount(), 1);
   assert.equal(claim.deleteOne.mock.callCount(), 0);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 test("controller prevents unauthorized claim deletion", async (t) => {
   const { req, res } = createMocks({ userId: otherUserId });
 
-  t.mock.method(Claim, "findById", async () => createMockClaim());
+  const { startSession } = mockTransaction(t);
+
+  const claim = createMockClaim();
+  claim.deleteOne = t.mock.fn(async () => {});
+
+  t.mock.method(Claim, "findById", async () => claim);
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {}
+  );
 
   await deleteClaim(req, res);
 
   assert.equal(res.statusCode, 403);
+  assert.equal(res.body.message, "Forbidden");
+  assert.equal(startSession.mock.callCount(), 0);
+  assert.equal(deleteMessages.mock.callCount(), 0);
+  assert.equal(claim.deleteOne.mock.callCount(), 0);
+});
+
+test("controller allows administrators to delete claims and their messages", async (t) => {
+  const { req, res } = createMocks({
+    userId: otherUserId,
+    role: "admin",
+  });
+
+  const { session } = mockTransaction(t);
+
+  const claim = createMockClaim();
+  claim.deleteOne = t.mock.fn(async () => {});
+
+  t.mock.method(Claim, "findById", async () => claim);
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {}
+  );
+
+  await deleteClaim(req, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.message, "Claim deleted");
+
+  assert.deepEqual(deleteMessages.mock.calls[0].arguments, [
+    { claimId },
+    { session },
+  ]);
+
+  assert.deepEqual(claim.deleteOne.mock.calls[0].arguments, [
+    { session },
+  ]);
+
+  assert.equal(session.endSession.mock.callCount(), 1);
+});
+
+test("controller returns 404 when deleting a missing claim", async (t) => {
+  const { req, res } = createMocks();
+
+  const { startSession } = mockTransaction(t);
+
+  t.mock.method(Claim, "findById", async () => null);
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {}
+  );
+
+  await deleteClaim(req, res);
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.message, "Claim not found");
+  assert.equal(startSession.mock.callCount(), 0);
+  assert.equal(deleteMessages.mock.callCount(), 0);
+});
+
+test("controller returns 500 when deleting the claim itself fails", async (t) => {
+  const { req, res } = createMocks();
+
+  t.mock.method(console, "error", () => {});
+
+  const { session } = mockTransaction(t);
+
+  const claim = createMockClaim();
+
+  claim.deleteOne = t.mock.fn(async () => {
+    throw new Error("Claim deletion failed");
+  });
+
+  t.mock.method(Claim, "findById", async () => claim);
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {}
+  );
+
+  await deleteClaim(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.message, "Server error");
+  assert.equal(deleteMessages.mock.callCount(), 1);
+  assert.equal(claim.deleteOne.mock.callCount(), 1);
+  assert.equal(session.endSession.mock.callCount(), 1);
+});
+
+test("controller does not return success when claim deletion fails to commit", async (t) => {
+  const { req, res } = createMocks();
+
+  t.mock.method(console, "error", () => {});
+
+  const session = {
+    withTransaction: t.mock.fn(async (callback) => {
+      await callback();
+      throw new Error("Transaction commit failed");
+    }),
+    endSession: t.mock.fn(async () => {}),
+  };
+
+  t.mock.method(
+    mongoose,
+    "startSession",
+    async () => session
+  );
+
+  const claim = createMockClaim();
+  claim.deleteOne = t.mock.fn(async () => {});
+
+  t.mock.method(Claim, "findById", async () => claim);
+
+  const deleteMessages = t.mock.method(
+    Message,
+    "deleteMany",
+    async () => {}
+  );
+
+  await deleteClaim(req, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.message, "Server error");
+  assert.equal(deleteMessages.mock.callCount(), 1);
+  assert.equal(claim.deleteOne.mock.callCount(), 1);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });
 
 // CLAIM STATUS TESTS
@@ -511,12 +910,24 @@ test("controller returns 500 when a database error occurs", async (t) => {
 
   t.mock.method(console, "error", () => {});
 
-  t.mock.method(Post, "findById", async () => {
-    throw new Error("Database error");
-  });
+  const { session } = mockTransaction(t);
+
+  t.mock.method(Post, "findById", () => ({
+    session: async () => {
+      throw new Error("Database error");
+    },
+  }));
+
+  const create = t.mock.method(
+    Claim,
+    "create",
+    async () => {}
+  );
 
   await createClaim(req, res);
 
   assert.equal(res.statusCode, 500);
   assert.equal(res.body.message, "Server error");
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(session.endSession.mock.callCount(), 1);
 });

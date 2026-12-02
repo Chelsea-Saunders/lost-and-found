@@ -199,7 +199,7 @@ const paths = {
     }),
     delete: operation({
       tag: "Posts", id: "deletePost", summary: "Delete your post",
-      description: "Deletes a post owned by the signed-in user. Administrators do not bypass ownership checks. The post's claims, and the messages on those claims, are deleted with it.",
+      description: "Deletes a post owned by the signed-in user. Administrators do not bypass ownership checks. The post, its associated claims, and all messages belonging to those claims are permanently deleted in a single MongoDB transaction. If the transaction fails, the related deletions are rolled back. Unrelated records are preserved. No request body is needed.",
       parameters: [pathId()],
       responses: {
         200: messageResponse("Post deleted.", "Post deleted"),
@@ -376,7 +376,7 @@ const paths = {
     }),
     delete: operation({
       tag: "Claims", id: "deleteClaim", summary: "Delete a claim",
-      description: "Claimant or administrator only. Permanently deletes the claim rather than marking it withdrawn. Any claim status may be deleted; the claim's messages are deleted with it.",
+      description: "Claimant or administrator only. Permanently deletes the claim rather than marking it withdrawn. Any claim status may be deleted. The claim and its associated messages are deleted in a single MongoDB transaction. If the transaction fails, the related deletions are rolled back. The parent post and unrelated records are preserved. No request body is needed.",
       parameters: [pathId("id", "ID of the claim to delete.", examples.claim._id)],
       responses: {
         200: messageResponse("Claim deleted.", "Claim deleted"),
