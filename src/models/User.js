@@ -24,26 +24,30 @@ const UserSchema = new mongoose.Schema(
       unique: true,
       sparse: true,
     },
+    avatar: {
+      type: String,
+      default: ''
+    },
     role: {
         type: String, 
         enum: ['user', 'admin'],
         default: 'user'
     },
 }, {
-    timestamp: true
+    timestamps: true
 });
 
-UserSchema.pre('save', async function () {
-    if(!this.isModified('password')) return;
+// UserSchema.pre('save', async function () {
+//     if(!this.isModified('password')) return;
 
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
-});
+//     const salt = await bcrypt.genSalt(10);
+//     this.password = await bcrypt.hash(this.password, salt);
+// });
 
-UserSchema.methods.matchPassword = async function(enteredPassword) {
-    if(!this.password) return false;
+// UserSchema.methods.matchPassword = async function(enteredPassword) {
+//     if(!this.password) return false;
 
-    return bcrypt.compare(enteredPassword, this.password);
-};
+//     return bcrypt.compare(enteredPassword, this.password);
+// };
 
 module.exports = mongoose.model('User', UserSchema);

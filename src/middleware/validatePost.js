@@ -45,8 +45,40 @@ function validateCreatePost(req, res, next) {
 }
 
 function validateUpdatePost(req, res, next) {
+
+    if (
+        !req.body ||
+        typeof req.body !== 'object' || 
+        Array.isArray(req.body) ||
+        Object.keys(req.body).length === 0
+    ) {
+        return res.status(400).json({
+            message: 'At least one field must be provided'
+        });
+    }
+
     const { title, content, category, status } = req.body;
 
+    // reject unsupported fields
+    const allowedFields = [
+        'title',
+        'content',
+        'category',
+        'status'
+    ];
+
+    const invalidFields = Object.keys(req.body).filter(
+        field => !allowedFields.includes(field)
+    );
+
+    if (invalidFields.length > 0) {
+        return res.status(400).json({
+            message: 'Invalid update fileds',
+            fields: invalidFields
+        });
+    }
+
+    // validate title
     if(
         title !== undefined && 
         (typeof title !== 'string' || !title.trim())
@@ -56,6 +88,7 @@ function validateUpdatePost(req, res, next) {
         });
     }
 
+    // validate content
     if(
         content !== undefined &&
         (typeof content !== 'string' || !content.trim())
@@ -65,6 +98,7 @@ function validateUpdatePost(req, res, next) {
         });
     }
 
+    // validate category
     if (
         category !== undefined && 
         !validCategories.includes(category)
@@ -74,8 +108,9 @@ function validateUpdatePost(req, res, next) {
         });
     }
 
+    // validate status
     if (
-        category !== undefined &&
+        status !== undefined &&
         !validStatuses.includes(status)
     ) {
         return res.status(400).json({

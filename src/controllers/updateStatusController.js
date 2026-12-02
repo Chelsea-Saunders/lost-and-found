@@ -1,25 +1,42 @@
 const updateStatus = async (req, res) => {
   try {
-    const item = req.post; // loaded by ensurePostOwner middleware
+    const post = req.post; // loaded by ensurePostOwner middleware
     const { status } = req.body;
 
-    const allowedStatus = ["lost", "found", "returned"];
+    const allowedStatus = [
+      "lost", 
+      "found", 
+      "returned"
+    ];
 
-    if (!allowedStatus.includes(status)) {
+    if (
+      Object.keys(req.body || {}).length !== 1 ||
+      !allowedStatus.includes(status)
+    ) {
       return res.status(400).json({
-        message: `Invalid status. Must be one of: ${allowedStatus.join(", ")}`,
+        message: 'Provide only a valid status: lost, found or returned'
       });
     }
-    item.status = status;
-    await item.save();
 
-    res.json({
+    post.status = status;
+    await post.save();
+
+    return res.status(200).json({
       message: "Status updated successfully",
-      item,
+      post,
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+
+    if (err.name === 'ValidationError') {
+      return res.status(500).json({
+        message: err.message
+      });
+    }
+
+    res.status(500).json({ 
+      message: "Server error" 
+    });
   }
 };
 
