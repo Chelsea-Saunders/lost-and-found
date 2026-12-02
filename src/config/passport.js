@@ -44,7 +44,7 @@ if (
             user = await User.create({
               googleId: profile.id,
               name: profile.displayName || profile.username,
-              ...(primaryEmail ? { email: primaryEmail } : {}),
+              ...(primaryEmail ? { email: primaryEmail || undefined } : {}),
               avatar:
                 profile.photos?.[0]?.value || profile._json?.avatar_url || null,
             });
@@ -84,7 +84,7 @@ if (
             user = await User.create({
               githubId: profile.id,
               name: profile.displayName || profile.username,
-              ...(primaryEmail ? { email: primaryEmail } : {}),
+              ...(primaryEmail ? { email: primaryEmail || undefined } : {}),
               avatar: profile.photos?.[0]?.value || null,
             });
           }

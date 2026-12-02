@@ -181,10 +181,10 @@ const updateUserRole = async (req, res) => {
             });
         }
 
-        const { role } = req.body;
+        const { role: newRole } = req.body;
 
         // validate requested role
-        if(!['user', 'admin'].includes(role)) {
+        if (!['user', 'admin'].includes(newRole)) {
             return res.status(400).json({
                 message: 'Role must be user or admin'
             });
@@ -197,7 +197,7 @@ const updateUserRole = async (req, res) => {
             });
         }
 
-        const user = await User.findByIdI(req.params.id);
+        const user = await User.findById(req.params.id);
 
         if (!user) {
             return res.status(404).json({
@@ -213,7 +213,7 @@ const updateUserRole = async (req, res) => {
         }
 
         // prevent removing the last admin
-        if(user.role === 'admin' && newrole === 'user') {
+        if(user.role === 'admin' && newRole === 'user') {
             const adminCount = await User.countDocuments({
                 role: 'admin'
             });
@@ -236,7 +236,7 @@ const updateUserRole = async (req, res) => {
             targetUser: String(user._id),
             previousRole,
             newRole,
-            changedAd: new Date().toISOString()
+            changedAt: new Date().toISOString()
         });
 
         res.status(200).json({

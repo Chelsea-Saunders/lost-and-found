@@ -3,6 +3,7 @@ const router = express.Router();
 
 const { ensureAuth, ensureAdmin } = require('../middleware/auth');
 const adminController = require('../controllers/adminControllers');
+const userController = require('../controllers/userControllers');
 
 router.get(
     '/users',
@@ -20,6 +21,6 @@ router.patch(
     '/users/:id/role',
     ensureAuth,
     ensureAdmin,
-    adminController.updateUserRole);
+    userController.updateUserRole);
 
 module.exports = router;
