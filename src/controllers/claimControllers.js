@@ -19,9 +19,9 @@ const createClaim = async (req, res) => {
       });
     }
 
-    if (postItem.status === 'returned') {
-      return res.status(400).json({
-        message: 'Cannot claim a returned item'
+    if (postItem.status === "returned") {
+      return res.status(409).json({
+        message: "Cannot claim a returned item",
       });
     }
 
@@ -73,7 +73,7 @@ const getClaimById = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
     const claim = await Claim.findById(req.params.id);
@@ -114,7 +114,7 @@ const getPostClaims = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid post ID'
+        message: "Invalid post ID",
       });
     }
     const post = await Post.findById(req.params.id);
@@ -150,7 +150,7 @@ const updateClaim = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
 
@@ -171,7 +171,7 @@ const updateClaim = async (req, res) => {
     }
 
     if (claim.status !== "pending") {
-      return res.status(400).json({
+      return res.status(409).json({
         message: "Only pending claims can be updated",
       });
     }
@@ -199,7 +199,7 @@ const deleteClaim = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
     const claim = await Claim.findById(req.params.id);
@@ -222,7 +222,7 @@ const updateClaimStatus = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: 'Invalid claim ID'
+        message: "Invalid claim ID",
       });
     }
     const { status, reviewNote } = req.body;
@@ -258,7 +258,7 @@ const updateClaimStatus = async (req, res) => {
     }
 
     if (claim.status !== "pending") {
-      return res.status(400).json({
+      return res.status(409).json({
         message: "Only pending claims can be reviewed",
       });
     }
