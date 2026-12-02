@@ -40,7 +40,7 @@ The collection API uses these models:
 
 A legacy `Item` model and `items` collection also remain in the project. They do not expose `/items` API routes. Session records are stored in MongoDB separately.
 
-Users own posts; claims reference a post and a claimant; messages reference a claim and sender. Deleting a post or claim does not automatically delete its related records. Self-service account deletion instead returns `409` while a post, legacy item, submitted/reviewed claim, or sent message references that user, preserving other users' records. The last administrator also cannot delete their account.
+Users own posts; claims reference a post and a claimant; messages reference a claim and sender. Deleting a post automatically deletes its associated claims and all messages belonging to those claims. Deleting a claim automatically deletes its associated messages but preserves the parent post. Both cascade deletion operations use MongoDB transactions so related deletions succeed or fail together. Claim and message creation also use transactions to protect against orphaned records during concurrent deletion. Self-service account deletion instead returns `409` while a post, legacy item, submitted/reviewed claim, or sent message references that user, preserving other users' records. The last administrator also cannot delete their account.
 
 ## SCHEDULE
 Week 9: Create collections, connect MongoDB and refactor layout, API documentation, and complete proposal 
@@ -63,7 +63,7 @@ The current API exposes **23 collection operations**, documented in Swagger. `/p
 | GET | `/post/:id` | Public. Retrieves one post. |
 | POST | `/post` | Signed in. Creates a lost/found post owned by the current user. |
 | PUT | `/post/:id` | Owner only. Updates and saves the supplied title, content, category, or status fields. |
-| DELETE | `/post/:id` | Owner only. Permanently deletes the post. |
+| DELETE | `/post/:id` | Owner only. Permanently deletes the post, its associated claims, and all messages belonging to those claims in a single transaction. |
 | PATCH | `/post/:id/status` | Owner only. Accepts only the status field and saves `lost`, `found`, or `returned`. |
 
 ### Users
@@ -90,7 +90,7 @@ Account deletion never cascades into other collections. On success it returns `{
 | GET | `/post/:id/claims` | Post owner or administrator. Lists claims for a post. |
 | POST | `/post/:id/claims` | Signed in. Claims another user's post; returned posts cannot be claimed. |
 | PUT | `/claims/:id` | Claimant or administrator. Updates proof on a pending claim. |
-| DELETE | `/claims/:id` | Claimant or administrator. Permanently deletes the claim; messages are not automatically deleted. |
+| DELETE | `/claims/:id` | Claimant or administrator. Permanently deletes the claim and its associated messages in a single transaction. The parent post is preserved. |
 | PATCH | `/claims/:id/status` | Post owner or administrator. Approves/rejects a pending claim; does not change the post status. |
 
 ### Messages

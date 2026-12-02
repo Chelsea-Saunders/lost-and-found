@@ -8,46 +8,86 @@ const isOwner = (ownerId, userId) => String(ownerId) === String(userId);
 
 // create claim
 const createClaim = async (req, res) => {
+  let session;
+
   try {
-    if (!mongoose.isValidObjectId(req.params.id))
-      return res.status(400).json({ message: "Invalid post ID" });
-
-    const postItem = await Post.findById(req.params.id);
-
-    if (!postItem) {
-      return res.status(404).json({
-        message: "Post not found",
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid post ID",
       });
     }
 
-    if (postItem.status === "returned") {
-      return res.status(409).json({
-        message: "Cannot claim a returned item",
-      });
-    }
+    session = await mongoose.startSession();
 
-    // check: item owner cannot claim their own item
-    if (isOwner(postItem.user, req.user._id)) {
-      return res.status(403).json({
-        message: "Cannot claim your own post",
-      });
-    }
+    const result = await session.withTransaction(async () => {
+      const postItem = await Post.findById(req.params.id)
+        .session(session);
 
-    const newClaim = await Claim.create({
-      postId: postItem._id,
-      userId: req.user._id,
-      proof: req.body.proof,
+      if (!postItem) {
+        return {
+          status: 404,
+          body: { message: "Post not found" },
+        };
+      }
+
+      if (postItem.status === "returned") {
+        return {
+          status: 409,
+          body: { message: "Cannot claim a returned item" },
+        };
+      }
+
+      if (isOwner(postItem.user, req.user._id)) {
+        return {
+          status: 403,
+          body: { message: "Cannot claim your own post" },
+        };
+      }
+
+      // Coordinate claim creation with concurrent post deletion.
+      await Post.updateOne(
+        { _id: postItem._id },
+        { $inc: { __v: 1 } },
+        { session, timestamps: false }
+      );
+
+      const [newClaim] = await Claim.create(
+        [
+          {
+            postId: postItem._id,
+            userId: req.user._id,
+            proof: req.body.proof,
+          },
+        ],
+        { session }
+      );
+
+      return {
+        status: 201,
+        body: {
+          message: "Claim submitted successfully",
+          claim: newClaim,
+        },
+      };
     });
 
-    res.status(201).json({
-      message: "Claim submitted successfully",
-      claim: newClaim,
-    });
+    return res.status(result.status).json(result.body);
   } catch (err) {
-    if (err.code === 11000)
-      return res.status(409).json({ message: "You already claimed this post" });
+    if (err.code === 11000) {
+      return res.status(409).json({
+        message: "You already claimed this post",
+      });
+    }
+
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+
+    return res.status(500).json({
+      message: "Server error",
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 
@@ -197,27 +237,59 @@ const updateClaim = async (req, res) => {
 };
 
 const deleteClaim = async (req, res) => {
+  let session;
+
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
         message: "Invalid claim ID",
       });
     }
+
     const claim = await Claim.findById(req.params.id);
-    if (!claim) return res.status(404).json({ message: "Claim not found" });
-    const canDelete = isOwner(claim.userId, req.user._id) || isAdmin(req.user);
-    if (!canDelete) return res.status(403).json({ message: "Forbidden" });
 
-    // delete the claim's messages first so none are orphaned
-    await Message.deleteMany({ claimId: claim._id });
-    await claim.deleteOne();
+    if (!claim) {
+      return res.status(404).json({
+        message: "Claim not found",
+      });
+    }
 
-    res.json({
+    const canDelete =
+      isOwner(claim.userId, req.user._id) ||
+      isAdmin(req.user);
+
+    if (!canDelete) {
+      return res.status(403).json({
+        message: "Forbidden",
+      });
+    }
+
+    session = await mongoose.startSession();
+
+    await session.withTransaction(async () => {
+      // Step 1: Delete associated messages.
+      await Message.deleteMany(
+        { claimId: claim._id },
+        { session }
+      );
+
+      // Step 2: Delete the claim.
+      await claim.deleteOne({ session });
+    });
+
+    return res.status(200).json({
       message: "Claim deleted",
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+
+    return res.status(500).json({
+      message: "Server error",
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 

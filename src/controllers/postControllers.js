@@ -160,17 +160,38 @@ const updatePost = async (req, res) => {
 };
 
 const deletePost = async (req, res) => {
+  let session;
+
   try {
     const post = req.post;
 
-    // Cascade delete, bottom-up (messages, claims, then the post), so a
-    // failure part-way never leaves orphaned records behind.
-    const claims = await Claim.find({ postId: post._id }).select("_id");
-    const claimIds = claims.map((claim) => claim._id);
+    session = await mongoose.startSession();
 
-    await Message.deleteMany({ claimId: { $in: claimIds } });
-    await Claim.deleteMany({ postId: post._id });
-    await post.deleteOne();
+    await session.withTransaction(async () => {
+      // Find all claims associated with the post.
+      const claims = await Claim.find({
+        postId: post._id,
+      })
+        .select("_id")
+        .session(session);
+
+      const claimIds = claims.map((claim) => claim._id);
+
+      // Step 1: Delete associated messages.
+      await Message.deleteMany(
+        { claimId: { $in: claimIds } },
+        { session }
+      );
+
+      // Step 2: Delete associated claims.
+      await Claim.deleteMany(
+        { postId: post._id },
+        { session }
+      );
+
+      // Step 3: Delete the post.
+      await post.deleteOne({ session });
+    });
 
     return res.status(200).json({
       message: "Post deleted",
@@ -178,9 +199,13 @@ const deletePost = async (req, res) => {
   } catch (err) {
     console.error(err);
 
-    res.status(500).json({
+    return res.status(500).json({
       message: "Server error",
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 
