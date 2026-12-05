@@ -1,5 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+
+const userTransactions = require('../src/db/userTransactions');
+const transactionSession = {};
+require('node:test').beforeEach(t => {
+    t.mock.method(userTransactions, 'withUserTransaction', async (id, callback) => callback(transactionSession));
+    t.mock.method(userTransactions, 'lockUser', async () => {});
+});
 const mongoose = require('mongoose');
 const User = require('../src/models/User');
 
@@ -76,6 +83,8 @@ test('controller successfully promotes a user to admin', async (t) => {
     await updateUserRole(req, res);
 
     assert.equal(res.statusCode, 200);
+    assert.equal(userTransactions.withUserTransaction.mock.calls[0].arguments[0], adminId);
+    assert.deepEqual(userTransactions.withUserTransaction.mock.calls[0].arguments[2], { lockAdministrators: true, requireAdmin: true });
     assert.equal(user.role, 'admin');
     assert.equal(user.save.mock.callCount(), 1);
     assert.equal(findById.mock.callCount(), 1);
@@ -369,3 +378,15 @@ test('controller returns 400 when a user lookup produces a CastError', async (t)
     assert.equal(res.statusCode, 400);
     assert.equal(res.body.message, 'Invalid user ID');
 });
+
+for (const body of [undefined, null, [], 'admin']) {
+    test('role update rejects a missing or non-object request body: ' + JSON.stringify(body), async t => {
+        const { req, res } = createMocks();
+        req.body = body;
+        const find = t.mock.method(User, 'findById', async () => { throw new Error('Must not query users'); });
+        await updateUserRole(req, res);
+        assert.equal(res.statusCode, 400);
+        assert.equal(res.body.message, 'Role must be user or admin');
+        assert.equal(find.mock.callCount(), 0);
+    });
+}

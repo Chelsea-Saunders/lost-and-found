@@ -3,7 +3,7 @@
   "info": {
     "title": "Lost and Found API",
     "version": "1.0.0",
-    "description": "API reference for 23 collection operations: Posts, Users, Claims, and Messages. The post API is mounted at `/post`. Send JSON request bodies with Content-Type: application/json. IDs are 24-character MongoDB ObjectIds; timestamps are ISO 8601 UTC strings. Response examples illustrate the documented structure; replace example IDs with IDs from your database before sending requests.\n\n### Authentication flow\n\n1. Open [login options](/login) and choose Google or GitHub. Login starts at `GET /auth/google` or `GET /auth/github` and opens in a new tab. The provider must be configured for this API origin.\n\n2. The provider returns to `/auth/google/callback` or `/auth/github/callback`. Successful login creates a browser session and redirects to `GET /auth/me`, which returns the account ID, display name, email, and role. Authentication failure returns `401` at `/auth/failure`.\n\n3. Return to Swagger on the same origin in the same browser. Requests use the HttpOnly `connect.sid` session cookie automatically. Use `GET /users/me` to read your full public profile. Access requirements and role restrictions are described on each operation; missing authentication returns `401` and insufficient permissions return `403`.\n\n4. End the login with `POST /auth/logout`. Authentication routes are described here while the operation list stays grouped by collection. The API navigation page and Swagger documentation are public.\n\nValidation rules and error responses are documented for each operation. Profile deletion preserves related records and returns `409` while those references exist."
+    "description": "API reference for 23 collection operations: Posts, Users, Claims, and Messages. The post API is mounted at `/post`. Send JSON request bodies with Content-Type: application/json. IDs are 24-character MongoDB ObjectIds; timestamps are ISO 8601 UTC strings. Response examples illustrate the documented structure; replace example IDs with IDs from your database before sending requests.\n\n### Authentication flow\n\n1. Open [login options](/login) and choose Google or GitHub. Login starts at `GET /auth/google` or `GET /auth/github` and opens in a new tab. The provider must be configured for this API origin.\n\n2. The provider returns to `/auth/google/callback` or `/auth/github/callback`. Successful login creates a browser session and redirects to `GET /auth/me`, which returns the account ID, display name, email, and role. Authentication failure returns `401` at `/auth/failure`.\n\n3. Return to Swagger on the same origin in the same browser. Requests use the HttpOnly `connect.sid` session cookie automatically. Use `GET /users/me` to read your full public profile. Access requirements and role restrictions are described on each operation; missing authentication returns `401` and insufficient permissions return `403`.\n\n4. End the login with `POST /auth/logout`. Authentication routes are described here while the operation list stays grouped by collection. The API navigation page and Swagger documentation are public.\n\nOAuth login validates a session-bound state value. If an email is already registered through a different provider, the callback returns 409; sign in with the original provider. Accounts are not automatically linked.\n\nValidation rules and error responses are documented for each operation. Profile deletion preserves related records and returns `409` while those references exist."
   },
   "servers": [
     {
@@ -227,17 +227,27 @@
                 "examples": {
                   "missingFields": {
                     "value": {
-                      "message": "Title and content are required"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"title\" is required",
+                        "\"content\" is required"
+                      ]
                     }
                   },
                   "invalidCategory": {
                     "value": {
-                      "message": "Invalid category"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"category\" must be one of [jewelry, household, pet, clothing, other]"
+                      ]
                     }
                   },
                   "invalidStatus": {
                     "value": {
-                      "message": "Status must be lost or found"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"status\" must be one of [lost, found]"
+                      ]
                     }
                   }
                 }
@@ -303,7 +313,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid post ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -387,37 +397,55 @@
                 "examples": {
                   "invalidPostId": {
                     "value": {
-                      "message": "invalid post ID"
+                      "message": "Invalid id"
                     }
                   },
                   "emptyUpdate": {
                     "value": {
-                      "message": "At least one field must be provided"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"value\" must have at least 1 key"
+                      ]
                     }
                   },
                   "unknownField": {
                     "value": {
-                      "message": "Invalid update fields"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"user\" is not allowed"
+                      ]
                     }
                   },
                   "invalidTitle": {
                     "value": {
-                      "message": "Title cannot be empty"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"title\" is not allowed to be empty"
+                      ]
                     }
                   },
                   "invalidContent": {
                     "value": {
-                      "message": "Content cannot be empty"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"content\" is not allowed to be empty"
+                      ]
                     }
                   },
                   "invalidCategory": {
                     "value": {
-                      "message": "Invalid category"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"category\" must be one of [jewelry, household, pet, clothing, other]"
+                      ]
                     }
                   },
                   "invalidStatus": {
                     "value": {
-                      "message": "Invalid status"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"status\" must be one of [lost, found, returned]"
+                      ]
                     }
                   }
                 }
@@ -499,7 +527,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "invalid post ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -616,17 +644,23 @@
                 "examples": {
                   "invalidPostId": {
                     "value": {
-                      "message": "invalid post ID"
+                      "message": "Invalid id"
                     }
                   },
                   "invalidStatus": {
                     "value": {
-                      "message": "Invalid status"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"status\" must be one of [lost, found, returned]"
+                      ]
                     }
                   },
                   "invalidBody": {
                     "value": {
-                      "message": "Provide only a valid status: lost, found or returned"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"status\" is required"
+                      ]
                     }
                   }
                 }
@@ -972,7 +1006,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid user ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -1044,11 +1078,30 @@
         },
         "responses": {
           "200": {
-            "description": "User role updated successfully.",
+            "description": "Role changed or already assigned.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UpdateRoleResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UpdateRoleResponse"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "message"
+                      ],
+                      "properties": {
+                        "message": {
+                          "type": "string",
+                          "enum": [
+                            "User already has this role"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
                 },
                 "example": {
                   "message": "User role updated successfully",
@@ -1072,7 +1125,7 @@
                 "examples": {
                   "invalidUserId": {
                     "value": {
-                      "message": "Invalid user ID"
+                      "message": "Invalid id"
                     }
                   },
                   "invalidRole": {
@@ -1189,7 +1242,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid post ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -1294,7 +1347,7 @@
                 "examples": {
                   "invalidPostId": {
                     "value": {
-                      "message": "Invalid post ID"
+                      "message": "Invalid id"
                     }
                   },
                   "invalidProof": {
@@ -1485,7 +1538,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid claim ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -1587,7 +1640,7 @@
                 "examples": {
                   "invalidClaimId": {
                     "value": {
-                      "message": "Invalid claim ID"
+                      "message": "Invalid id"
                     }
                   },
                   "invalidProof": {
@@ -1690,7 +1743,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid claim ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -1794,7 +1847,7 @@
                 "examples": {
                   "invalidClaimId": {
                     "value": {
-                      "message": "Invalid claim ID"
+                      "message": "Invalid id"
                     }
                   },
                   "invalidDecision": {
@@ -1919,7 +1972,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid claim Id"
+                  "message": "Invalid claimId"
                 }
               }
             }
@@ -2018,12 +2071,15 @@
                 "examples": {
                   "invalidClaimId": {
                     "value": {
-                      "message": "Invalid claim Id"
+                      "message": "Invalid claimId"
                     }
                   },
                   "invalidContent": {
                     "value": {
-                      "message": "Message must contain 1-5000 characters"
+                      "message": "Validation error",
+                      "errors": [
+                        "\"content\" is not allowed to be empty"
+                      ]
                     }
                   },
                   "missingContent": {
@@ -2127,7 +2183,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid message ID"
+                  "message": "Invalid messageId"
                 }
               }
             }
@@ -2218,7 +2274,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "Invalid message ID"
+                  "message": "Invalid id"
                 }
               }
             }
@@ -2275,18 +2331,11 @@
         }
       },
       "ServerError": {
-        "description": "Unexpected server or database error. Controller errors use message; the global handler uses error.",
+        "description": "Unexpected server or database error. Errors contain a message field.",
         "content": {
           "application/json": {
             "schema": {
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/Error"
-                },
-                {
-                  "$ref": "#/components/schemas/GlobalError"
-                }
-              ]
+              "$ref": "#/components/schemas/Error"
             },
             "example": {
               "message": "Server error"
@@ -2332,18 +2381,6 @@
             "items": {
               "type": "string"
             }
-          }
-        }
-      },
-      "GlobalError": {
-        "type": "object",
-        "required": [
-          "error"
-        ],
-        "properties": {
-          "error": {
-            "type": "string",
-            "example": "Internal Server Error"
           }
         }
       },
@@ -2465,7 +2502,8 @@
             "default": "lost"
           }
         },
-        "description": "The server assigns the owner. Only title, content, category, and status are used; other input fields are ignored.",
+        "additionalProperties": false,
+        "description": "The server assigns the owner. Only title, content, category, and status are accepted; unknown fields are rejected.",
         "example": {
           "title": "Found a silver ring",
           "content": "Found near the library entrance. Contact me with identifying details.",
@@ -2875,7 +2913,8 @@
             "description": "Message text. Whitespace-only values are rejected."
           }
         },
-        "description": "Must contain non-whitespace text. The length limit applies after trimming.",
+        "additionalProperties": false,
+        "description": "Must contain non-whitespace text. The length limit applies after trimming. Unknown fields are rejected.",
         "example": {
           "content": "I can provide a photo of the engraving to confirm ownership."
         }

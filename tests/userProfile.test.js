@@ -1,5 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+
+const userTransactions = require('../src/db/userTransactions');
+const transactionSession = {};
+require('node:test').beforeEach(t => {
+    t.mock.method(userTransactions, 'withUserTransaction', async (id, callback) => callback(transactionSession));
+    t.mock.method(userTransactions, 'lockUser', async () => {});
+});
 const express = require('express');
 const session = require('express-session');
 const { Passport } = require('passport');
@@ -324,4 +331,22 @@ test('self-service routes enforce real browser sessions, preserve other accounts
     assert.equal((await request('GET', '/users/me', cookie)).status, 401);
     assert.equal((await request('GET', '/users/me', secondCookie)).status, 401);
     assert.equal((await request('GET', '/auth/me', cookie)).status, 401);
+});
+
+
+test('account deletion retries do not repeat logout or session destruction', async t => {
+    const { req, res, events } = mocks();
+    const remove = mockDeletion(t);
+    userTransactions.withUserTransaction.mock.restore();
+    const transaction = t.mock.method(userTransactions, 'withUserTransaction', async (id, callback, options) => {
+        assert.equal(id, selfId);
+        assert.deepEqual(options, { lockAdministrators: true, missingStatus: 404 });
+        await callback(transactionSession);
+        return callback(transactionSession);
+    });
+    await deleteMyAccount(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(transaction.mock.callCount(), 1);
+    assert.equal(remove.mock.callCount(), 2);
+    assert.deepEqual(events, ['logout', 'destroy', 'clear:connect.sid']);
 });

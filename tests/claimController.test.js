@@ -1,5 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+
+const userTransactions = require('../src/db/userTransactions');
+const transactionSession = {};
+require('node:test').beforeEach(t => {
+    t.mock.method(userTransactions, 'withUserTransaction', async (id, callback) => callback(transactionSession));
+    t.mock.method(userTransactions, 'lockUser', async () => {});
+});
 const mongoose = require("mongoose");
 const Claim = require("../src/models/Claim");
 const Post = require("../src/models/Post");
@@ -141,6 +148,7 @@ test("controller create a claim successfully", async (t) => {
 
   assert.equal(startSession.mock.callCount(), 1);
   assert.equal(session.withTransaction.mock.callCount(), 1);
+  assert.deepEqual(userTransactions.lockUser.mock.calls[0].arguments, [claimantId, session]);
 
   assert.deepEqual(
     findById.mock.calls[0].arguments,
@@ -571,9 +579,11 @@ test("controller allows claimant to delete their claim", async (t) => {
 
   const { session, startSession } = mockTransaction(t);
 
-  claim.deleteOne = t.mock.fn(async () => {
+  const deleteClaimQuery = t.mock.method(Claim, "deleteOne", async () => {
     deletionOrder.push("claim");
-  });
+
+    return { deletedCount: 1 };
+});
 
   t.mock.method(Claim, "findById", async () => claim);
 
@@ -599,9 +609,9 @@ test("controller allows claimant to delete their claim", async (t) => {
     { session },
   ]);
 
-  assert.equal(claim.deleteOne.mock.callCount(), 1);
-  assert.deepEqual(claim.deleteOne.mock.calls[0].arguments, [
-    { session },
+  assert.equal(deleteClaimQuery.mock.callCount(), 1);
+  assert.deepEqual(deleteClaimQuery.mock.calls[0].arguments, [
+    { _id: claim._id }, { session },
   ]);
 
   assert.deepEqual(deletionOrder, [
@@ -620,7 +630,9 @@ test("controller keeps the claim when deleting its messages fails", async (t) =>
   const { session } = mockTransaction(t);
 
   const claim = createMockClaim();
-  claim.deleteOne = t.mock.fn(async () => {});
+  const deleteClaimQuery = t.mock.method(Claim, "deleteOne", async () => {
+    return { deletedCount: 1 };
+});
 
   t.mock.method(Claim, "findById", async () => claim);
 
@@ -637,7 +649,7 @@ test("controller keeps the claim when deleting its messages fails", async (t) =>
   assert.equal(res.statusCode, 500);
   assert.equal(res.body.message, "Server error");
   assert.equal(deleteMessages.mock.callCount(), 1);
-  assert.equal(claim.deleteOne.mock.callCount(), 0);
+  assert.equal(deleteClaimQuery.mock.callCount(), 0);
   assert.equal(session.endSession.mock.callCount(), 1);
 });
 
@@ -647,7 +659,9 @@ test("controller prevents unauthorized claim deletion", async (t) => {
   const { startSession } = mockTransaction(t);
 
   const claim = createMockClaim();
-  claim.deleteOne = t.mock.fn(async () => {});
+  const deleteClaimQuery = t.mock.method(Claim, "deleteOne", async () => {
+    return { deletedCount: 1 };
+});
 
   t.mock.method(Claim, "findById", async () => claim);
 
@@ -663,7 +677,7 @@ test("controller prevents unauthorized claim deletion", async (t) => {
   assert.equal(res.body.message, "Forbidden");
   assert.equal(startSession.mock.callCount(), 0);
   assert.equal(deleteMessages.mock.callCount(), 0);
-  assert.equal(claim.deleteOne.mock.callCount(), 0);
+  assert.equal(deleteClaimQuery.mock.callCount(), 0);
 });
 
 test("controller allows administrators to delete claims and their messages", async (t) => {
@@ -675,7 +689,9 @@ test("controller allows administrators to delete claims and their messages", asy
   const { session } = mockTransaction(t);
 
   const claim = createMockClaim();
-  claim.deleteOne = t.mock.fn(async () => {});
+  const deleteClaimQuery = t.mock.method(Claim, "deleteOne", async () => {
+    return { deletedCount: 1 };
+});
 
   t.mock.method(Claim, "findById", async () => claim);
 
@@ -695,8 +711,8 @@ test("controller allows administrators to delete claims and their messages", asy
     { session },
   ]);
 
-  assert.deepEqual(claim.deleteOne.mock.calls[0].arguments, [
-    { session },
+  assert.deepEqual(deleteClaimQuery.mock.calls[0].arguments, [
+    { _id: claim._id }, { session },
   ]);
 
   assert.equal(session.endSession.mock.callCount(), 1);
@@ -732,7 +748,7 @@ test("controller returns 500 when deleting the claim itself fails", async (t) =>
 
   const claim = createMockClaim();
 
-  claim.deleteOne = t.mock.fn(async () => {
+  const deleteClaimQuery = t.mock.method(Claim, "deleteOne", async () => {
     throw new Error("Claim deletion failed");
   });
 
@@ -749,7 +765,7 @@ test("controller returns 500 when deleting the claim itself fails", async (t) =>
   assert.equal(res.statusCode, 500);
   assert.equal(res.body.message, "Server error");
   assert.equal(deleteMessages.mock.callCount(), 1);
-  assert.equal(claim.deleteOne.mock.callCount(), 1);
+  assert.equal(deleteClaimQuery.mock.callCount(), 1);
   assert.equal(session.endSession.mock.callCount(), 1);
 });
 
@@ -773,7 +789,9 @@ test("controller does not return success when claim deletion fails to commit", a
   );
 
   const claim = createMockClaim();
-  claim.deleteOne = t.mock.fn(async () => {});
+  const deleteClaimQuery = t.mock.method(Claim, "deleteOne", async () => {
+    return { deletedCount: 1 };
+});
 
   t.mock.method(Claim, "findById", async () => claim);
 
@@ -788,7 +806,7 @@ test("controller does not return success when claim deletion fails to commit", a
   assert.equal(res.statusCode, 500);
   assert.equal(res.body.message, "Server error");
   assert.equal(deleteMessages.mock.callCount(), 1);
-  assert.equal(claim.deleteOne.mock.callCount(), 1);
+  assert.equal(deleteClaimQuery.mock.callCount(), 1);
   assert.equal(session.endSession.mock.callCount(), 1);
 });
 
@@ -812,6 +830,8 @@ test("controller allows post owner to approve a pending claim", async (t) => {
   await updateClaimStatus(req, res);
 
   assert.equal(res.statusCode, 200);
+  assert.equal(userTransactions.withUserTransaction.mock.calls[0].arguments[0], ownerId);
+  assert.equal(claim.save.mock.calls[0].arguments[0].session, transactionSession);
   assert.equal(claim.status, "approved");
   assert.equal(claim.reviewNote, "Ownership confirmed.");
   assert.equal(claim.reviewedBy, ownerId);
@@ -930,4 +950,52 @@ test("controller returns 500 when a database error occurs", async (t) => {
   assert.equal(res.body.message, "Server error");
   assert.equal(create.mock.callCount(), 0);
   assert.equal(session.endSession.mock.callCount(), 1);
+});
+
+test('claim cascade repeats the parent delete after transaction rollback and retry', async t => {
+    const parent = Claim.hydrate(createMockClaim());
+    let parentExists = true;
+    let messagesExist = true;
+    let attempts = 0;
+    const session = {
+        hasEnded: false,
+        async withTransaction(callback) {
+            await callback();
+            // The first commit aborts: restore database state, but retain the
+            // Mongoose document's in-memory state exactly as the driver does.
+            parentExists = true;
+            messagesExist = true;
+            return callback();
+        },
+        async endSession() { this.hasEnded = true; },
+    };
+    t.mock.method(mongoose, 'startSession', async () => session);
+    t.mock.method(Claim, 'findById', async () => parent);
+    t.mock.method(Message, 'deleteMany', async () => { messagesExist = false; return { deletedCount: 1 }; });
+    t.mock.method(Claim.collection, 'deleteOne', async () => {
+        attempts++;
+        parentExists = false;
+        return { acknowledged: true, deletedCount: 1 };
+    });
+    const { req, res } = createMocks();
+    await deleteClaim(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(attempts, 2);
+    assert.equal(parentExists, false);
+    assert.equal(messagesExist, false);
+    assert.equal(session.hasEnded, true);
+});
+
+test('claim cascade does not report success when the parent no longer exists', async t => {
+    const parent = createMockClaim();
+    const { session } = mockTransaction(t);
+    t.mock.method(Claim, 'findById', async () => parent);
+    t.mock.method(Message, 'deleteMany', async () => ({ deletedCount: 0 }));
+    t.mock.method(Claim, 'deleteOne', async () => ({ deletedCount: 0 }));
+    t.mock.method(console, 'error', () => {});
+    const { req, res } = createMocks();
+    await deleteClaim(req, res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.body.message, 'Claim not found');
+    assert.equal(session.endSession.mock.callCount(), 1);
 });

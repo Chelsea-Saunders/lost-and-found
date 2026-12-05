@@ -40,7 +40,7 @@ The collection API uses these models:
 
 A legacy `Item` model and `items` collection also remain in the project. They do not expose `/items` API routes. Session records are stored in MongoDB separately.
 
-Users own posts; claims reference a post and a claimant; messages reference a claim and sender. Deleting a post automatically deletes its associated claims and all messages belonging to those claims. Deleting a claim automatically deletes its associated messages but preserves the parent post. Both cascade deletion operations use MongoDB transactions so related deletions succeed or fail together. Claim and message creation also use transactions to protect against orphaned records during concurrent deletion. Self-service account deletion instead returns `409` while a post, legacy item, submitted/reviewed claim, or sent message references that user, preserving other users' records. The last administrator also cannot delete their account.
+Users own posts; claims reference a post and a claimant; messages reference a claim and sender. Deleting a post automatically deletes its associated claims and all messages belonging to those claims. Deleting a claim automatically deletes its associated messages but preserves the parent post. Both cascade deletion operations use MongoDB transactions so related deletions succeed or fail together. Claim and message creation also use transactions to protect against orphaned records during concurrent deletion. Self-service account deletion instead returns `409` while a post, legacy item, submitted/reviewed claim, or sent message references that user, preserving other users' records. The last administrator also cannot delete their account. Account deletion and API writes that introduce user references coordinate through the same user records within MongoDB transactions. Administrator role changes and account deletion also coordinate before counting administrators, so concurrent requests cannot remove the last administrator.
 
 ## SCHEDULE
 Week 9: Create collections, connect MongoDB and refactor layout, API documentation, and complete proposal 
@@ -117,13 +117,15 @@ Authentication routes are explained here and in the Swagger introduction. The Sw
 | POST | `/auth/logout` | Ends the current login and clears the browser cookie. |
 
 1. Start the app and open `/` or `/login`. Select Google or GitHub; sign-in opens in a new tab. Each provider needs its client ID, client secret, and callback URL configured. The callback must match the API origin and the URI registered with that provider.
-2. Complete provider login. The callback creates a server-side session, sets the HttpOnly `connect.sid` cookie, and redirects to `/auth/me`.
+2. Complete provider login. Login initiation stores a random, session-bound OAuth state value. The callback rejects missing, incorrect, or previously consumed state, then creates a server-side session, sets the HttpOnly `connect.sid` cookie, and redirects to `/auth/me`. Start a new login attempt rather than opening a callback URL directly.
 3. Return to `/api-docs/` on the **same origin in the same browser**. Swagger sends that session cookie automatically. No token needs to be pasted into Swagger. Call `GET /users/me` to retrieve your profile, then try the protected operations permitted for that account.
 4. Log out with `POST /auth/logout`. For example, from the browser console while viewing this API:
 
    ```js
    fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
    ```
+
+If an email is already registered through another provider, the callback returns `409` with instructions to sign in using the original provider. Accounts stay separate; the API does not link providers automatically. Users without a provider email can still sign in.
 
 Protected routes return `401` without a session and `403` when the account lacks the required permission. The navigation and documentation pages remain public. The app also mounts the authentication router without `/auth` as legacy aliases; use the canonical `/auth/*` paths above.
 
@@ -135,7 +137,7 @@ Protected routes return `401` without a session and `403` when the account lacks
 
 - Post updates require at least one supported field: `title`, `content`, `category`, or `status`. Category-only updates are supported. Omitted fields remain unchanged, and successful updates are saved to MongoDB.
 - Empty post updates, unsupported fields, invalid categories, invalid statuses, and malformed post IDs return `400`.
-- Both role-management routes accept `user` or `admin` and require administrator authorization. Demoting the last administrator returns `409`.
+- Both role-management routes accept `user` or `admin` and require administrator authorization. Missing or invalid request bodies return `400`. Demoting the last administrator returns `409`, including concurrent removal attempts.
 - Protected operations return `401` when authentication is required and `403` when permission is denied.
 - Missing records return `404`, conflicts return `409`, and unexpected server or database failures return `500`.
 - User timestamps are generated automatically. Existing records are not retroactively backfilled.

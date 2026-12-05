@@ -29,6 +29,7 @@ if (
         clientID: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
         callbackURL: process.env.GOOGLE_CALLBACK_URL,
+        state: true,
         scope: ["openid", "email", "profile"],
       },
       async (accessToken, refreshToken, profile, done) => {
@@ -51,6 +52,9 @@ if (
           }
           return done(null, user);
         } catch (err) {
+          if (err.code === 11000 && err.keyPattern?.email) {
+            err = Object.assign(new Error("This email is already registered. Sign in with the provider you used originally."), { status: 409 });
+          }
           return done(err);
         }
       },
@@ -70,6 +74,7 @@ if (
         clientID: process.env.GITHUB_CLIENT_ID,
         clientSecret: process.env.GITHUB_CLIENT_SECRET,
         callbackURL: process.env.GITHUB_CALLBACK_URL,
+        state: true,
       },
       async (accessToken, refreshToken, profile, done) => {
         try {
@@ -90,6 +95,9 @@ if (
           }
           return done(null, user);
         } catch (err) {
+          if (err.code === 11000 && err.keyPattern?.email) {
+            err = Object.assign(new Error("This email is already registered. Sign in with the provider you used originally."), { status: 409 });
+          }
           return done(err);
         }
       },

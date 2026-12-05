@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Claim = require("../models/Claim");
 const Post = require("../models/Post");
 const Message = require("../models/Message");
+const userTransactions = require("../db/userTransactions");
 const isAdmin = (user) => user?.role === "admin";
 
 const isOwner = (ownerId, userId) => String(ownerId) === String(userId);
@@ -20,6 +21,7 @@ const createClaim = async (req, res) => {
     session = await mongoose.startSession();
 
     const result = await session.withTransaction(async () => {
+      await userTransactions.lockUser(req.user._id, session);
       const postItem = await Post.findById(req.params.id)
         .session(session);
 
@@ -73,6 +75,9 @@ const createClaim = async (req, res) => {
 
     return res.status(result.status).json(result.body);
   } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ message: err.message });
+    }
     if (err.code === 11000) {
       return res.status(409).json({
         message: "You already claimed this post",
@@ -274,7 +279,10 @@ const deleteClaim = async (req, res) => {
       );
 
       // Step 2: Delete the claim.
-      await claim.deleteOne({ session });
+      const deletion = await Claim.deleteOne({ _id: claim._id }, { session });
+      if (deletion.deletedCount !== 1) {
+        throw Object.assign(new Error("Claim not found"), { status: 404 });
+      }
     });
 
     return res.status(200).json({
@@ -283,8 +291,8 @@ const deleteClaim = async (req, res) => {
   } catch (err) {
     console.error(err);
 
-    return res.status(500).json({
-      message: "Server error",
+    return res.status(err.status || 500).json({
+      message: err.status ? err.message : "Server error",
     });
   } finally {
     if (session) {
@@ -296,65 +304,53 @@ const deleteClaim = async (req, res) => {
 const updateClaimStatus = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        message: "Invalid claim ID",
-      });
+      return res.status(400).json({ message: "Invalid claim ID" });
     }
     const { status, reviewNote } = req.body;
 
     if (!["approved", "rejected"].includes(status)) {
-      return res.status(400).json({
-        message: "Status must be approved or rejected",
-      });
+      return res.status(400).json({ message: "Status must be approved or rejected" });
     }
 
-    const claim = await Claim.findById(req.params.id);
+    const result = await userTransactions.withUserTransaction(req.user._id, async session => {
+      const claim = await Claim.findById(req.params.id, null, { session });
 
-    if (!claim) {
-      return res.status(404).json({
-        message: "Claim not found",
-      });
-    }
+      if (!claim) {
+        return { status: 404, body: { message: "Claim not found" } };
+      }
 
-    const post = await Post.findById(claim.postId);
+      const post = await Post.findById(claim.postId, null, { session });
 
-    if (!post) {
-      return res.status(404).json({
-        message: "Post not found",
-      });
-    }
+      if (!post) {
+        return { status: 404, body: { message: "Post not found" } };
+      }
 
-    const canReview = isOwner(post.user, req.user._id) || isAdmin(req.user);
+      const canReview = isOwner(post.user, req.user._id) || isAdmin(req.user);
 
-    if (!canReview) {
-      return res.status(403).json({
-        message: "Forbidden",
-      });
-    }
+      if (!canReview) {
+        return { status: 403, body: { message: "Forbidden" } };
+      }
 
-    if (claim.status !== "pending") {
-      return res.status(409).json({
-        message: "Only pending claims can be reviewed",
-      });
-    }
+      if (claim.status !== "pending") {
+        return { status: 409, body: { message: "Only pending claims can be reviewed" } };
+      }
 
-    if (reviewNote !== undefined && typeof reviewNote !== "string") {
-      return res.status(400).json({
-        message: "Review note must be a string",
-      });
-    }
+      if (reviewNote !== undefined && typeof reviewNote !== "string") {
+        return { status: 400, body: { message: "Review note must be a string" } };
+      }
 
-    claim.status = status;
-    claim.reviewNote = reviewNote || "";
-    claim.reviewedAt = new Date();
-    claim.reviewedBy = req.user._id;
+      claim.status = status;
+      claim.reviewNote = reviewNote || "";
+      claim.reviewedAt = new Date();
+      claim.reviewedBy = req.user._id;
 
-    await claim.save();
-
-    res.json(claim);
+      await claim.save({ session });
+      return { status: 200, body: claim };
+    });
+    return res.status(result.status).json(result.body);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+    return res.status(err.status || 500).json({ message: err.status ? err.message : "Server error" });
   }
 };
 

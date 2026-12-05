@@ -1,5 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+
+const userTransactions = require('../src/db/userTransactions');
+const transactionSession = {};
+require('node:test').beforeEach(t => {
+    t.mock.method(userTransactions, 'withUserTransaction', async (id, callback) => callback(transactionSession));
+    t.mock.method(userTransactions, 'lockUser', async () => {});
+});
 const mongoose = require('mongoose');
 const Post = require('../src/models/Post');
 const Claim = require('../src/models/Claim');
@@ -107,7 +114,7 @@ test('controller successfully creates a lost post', async (t) => {
     const create = t.mock.method(
         Post,
         'create',
-        async () => newPost
+        async () => [newPost]
     );
 
     await createPost(req, res);
@@ -116,7 +123,7 @@ test('controller successfully creates a lost post', async (t) => {
     assert.deepEqual(res.body, newPost);
     assert.equal(create.mock.callCount(), 1);
 
-    assert.deepEqual(create.mock.calls[0].arguments[0], {
+    assert.deepEqual(create.mock.calls[0].arguments[0][0], {
         user: userId,
         ...body
     });
@@ -141,7 +148,7 @@ test('controller successfully creates a found post', async (t) => {
     const create = t.mock.method(
         Post,
         'create',
-        async () => newPost
+        async () => [newPost]
     );
 
     await createPost(req, res);
@@ -150,7 +157,7 @@ test('controller successfully creates a found post', async (t) => {
     assert.deepEqual(res.body, newPost);
     assert.equal(create.mock.callCount(), 1);
 
-    assert.deepEqual(create.mock.calls[0].arguments[0], {
+    assert.deepEqual(create.mock.calls[0].arguments[0][0], {
         user: userId,
         ...body
     });
@@ -196,10 +203,10 @@ test('controller uses the authenticated user instead of a supplied user ID', asy
     const create = t.mock.method(
         Post,
         'create',
-        async (data) => ({
+        async ([data]) => [{
             _id: postId,
             ...data
-        })
+        }]
     );
 
     await createPost(req, res);
@@ -208,7 +215,7 @@ test('controller uses the authenticated user instead of a supplied user ID', asy
     assert.equal(res.body.user, userId);
 
     assert.equal(
-        create.mock.calls[0].arguments[0].user,
+        create.mock.calls[0].arguments[0][0].user,
         userId
     );
 });
@@ -432,9 +439,11 @@ test('controller deletes a post together with its claims and messages', async (t
         claimIds
     );
 
-    post.deleteOne = t.mock.fn(async () => {
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
         deletionOrder.push('post');
-    });
+
+        return { deletedCount: 1 };
+});
 
     const deleteMessages = t.mock.method(
         Message,
@@ -497,10 +506,10 @@ test('controller deletes a post together with its claims and messages', async (t
     );
 
     // Delete the post using the same transaction.
-    assert.equal(post.deleteOne.mock.callCount(), 1);
+    assert.equal(deletePostQuery.mock.callCount(), 1);
     assert.deepEqual(
-        post.deleteOne.mock.calls[0].arguments,
-        [{ session }]
+        deletePostQuery.mock.calls[0].arguments,
+        [{ _id: post._id }, { session }]
     );
 
     // Verify the correct deletion order.
@@ -518,7 +527,9 @@ test('controller deletes a post that has no claims', async (t) => {
 
     const { session } = mockTransaction(t);
 
-    post.deleteOne = t.mock.fn(async () => {});
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
+        return { deletedCount: 1 };
+});
 
     mockClaimLookup(t, session);
 
@@ -557,7 +568,7 @@ test('controller deletes a post that has no claims', async (t) => {
         ]
     );
 
-    assert.equal(post.deleteOne.mock.callCount(), 1);
+    assert.equal(deletePostQuery.mock.callCount(), 1);
     assert.equal(session.withTransaction.mock.callCount(), 1);
     assert.equal(session.endSession.mock.callCount(), 1);
 });
@@ -569,7 +580,9 @@ test('controller keeps the post when deleting its related records fails', async 
 
     const { session } = mockTransaction(t);
 
-    post.deleteOne = t.mock.fn(async () => {});
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
+        return { deletedCount: 1 };
+});
 
     mockClaimLookup(t, session, [
         '507f1f77bcf86cd799439021'
@@ -600,7 +613,7 @@ test('controller keeps the post when deleting its related records fails', async 
 
     // Claims and post must not be deleted after cleanup fails.
     assert.equal(deleteClaims.mock.callCount(), 0);
-    assert.equal(post.deleteOne.mock.callCount(), 0);
+    assert.equal(deletePostQuery.mock.callCount(), 0);
 
     assert.equal(session.endSession.mock.callCount(), 1);
 });
@@ -612,7 +625,7 @@ test('controller returns 500 when post deletion encounters a database error', as
 
     const { session } = mockTransaction(t);
 
-    post.deleteOne = t.mock.fn(async () => {
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
         throw new Error('Database error');
     });
 
@@ -639,7 +652,7 @@ test('controller returns 500 when post deletion encounters a database error', as
 
     assert.equal(deleteMessages.mock.callCount(), 1);
     assert.equal(deleteClaims.mock.callCount(), 1);
-    assert.equal(post.deleteOne.mock.callCount(), 1);
+    assert.equal(deletePostQuery.mock.callCount(), 1);
 
     assert.equal(session.withTransaction.mock.callCount(), 1);
     assert.equal(session.endSession.mock.callCount(), 1);
@@ -652,7 +665,9 @@ test('controller does not delete the post when claim deletion fails', async (t) 
 
     const { session } = mockTransaction(t);
 
-    post.deleteOne = t.mock.fn(async () => {});
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
+        return { deletedCount: 1 };
+});
 
     mockClaimLookup(t, session, [
         '507f1f77bcf86cd799439021'
@@ -681,7 +696,7 @@ test('controller does not delete the post when claim deletion fails', async (t) 
 
     assert.equal(deleteMessages.mock.callCount(), 1);
     assert.equal(deleteClaims.mock.callCount(), 1);
-    assert.equal(post.deleteOne.mock.callCount(), 0);
+    assert.equal(deletePostQuery.mock.callCount(), 0);
 
     assert.equal(session.endSession.mock.callCount(), 1);
 });
@@ -691,7 +706,9 @@ test('controller returns 500 when the deletion transaction cannot start', async 
 
     t.mock.method(console, 'error', () => {});
 
-    post.deleteOne = t.mock.fn(async () => {});
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
+        return { deletedCount: 1 };
+});
 
     const startSession = t.mock.method(
         mongoose,
@@ -730,7 +747,7 @@ test('controller returns 500 when the deletion transaction cannot start', async 
     assert.equal(find.mock.callCount(), 0);
     assert.equal(deleteMessages.mock.callCount(), 0);
     assert.equal(deleteClaims.mock.callCount(), 0);
-    assert.equal(post.deleteOne.mock.callCount(), 0);
+    assert.equal(deletePostQuery.mock.callCount(), 0);
 });
 
 test('controller does not return success when the deletion transaction fails to commit', async (t) => {
@@ -769,7 +786,9 @@ test('controller does not return success when the deletion transaction fails to 
         async () => {}
     );
 
-    post.deleteOne = t.mock.fn(async () => {});
+    const deletePostQuery = t.mock.method(Post, "deleteOne", async () => {
+        return { deletedCount: 1 };
+});
 
     const { req, res } = createMocks({ post });
 
@@ -780,7 +799,7 @@ test('controller does not return success when the deletion transaction fails to 
 
     assert.equal(deleteMessages.mock.callCount(), 1);
     assert.equal(deleteClaims.mock.callCount(), 1);
-    assert.equal(post.deleteOne.mock.callCount(), 1);
+    assert.equal(deletePostQuery.mock.callCount(), 1);
 
     assert.equal(session.withTransaction.mock.callCount(), 1);
     assert.equal(session.endSession.mock.callCount(), 1);
@@ -876,4 +895,54 @@ test('controller returns 500 when retrieving a post encounters a database error'
     assert.equal(res.statusCode, 500);
     assert.equal(res.body.message, 'Server error');
     assert.equal(findById.mock.callCount(), 1);
+});
+
+test('post cascade repeats the parent delete after transaction rollback and retry', async t => {
+    const parent = Post.hydrate(createMockPost());
+    let parentExists = true;
+    let messagesExist = true;
+    let attempts = 0;
+    const session = {
+        hasEnded: false,
+        async withTransaction(callback) {
+            await callback();
+            // The first commit aborts: restore database state, but retain the
+            // Mongoose document's in-memory state exactly as the driver does.
+            parentExists = true;
+            messagesExist = true;
+            return callback();
+        },
+        async endSession() { this.hasEnded = true; },
+    };
+    t.mock.method(mongoose, 'startSession', async () => session);
+    mockClaimLookup(t, session, ['507f1f77bcf86cd799439021']);
+    t.mock.method(Claim, 'deleteMany', async () => ({ deletedCount: 1 }));
+    t.mock.method(Message, 'deleteMany', async () => { messagesExist = false; return { deletedCount: 1 }; });
+    t.mock.method(Post.collection, 'deleteOne', async () => {
+        attempts++;
+        parentExists = false;
+        return { acknowledged: true, deletedCount: 1 };
+    });
+    const { req, res } = createMocks({ post: parent });
+    await deletePost(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(attempts, 2);
+    assert.equal(parentExists, false);
+    assert.equal(messagesExist, false);
+    assert.equal(session.hasEnded, true);
+});
+
+test('post cascade does not report success when the parent no longer exists', async t => {
+    const parent = createMockPost();
+    const { session } = mockTransaction(t);
+    mockClaimLookup(t, session, ['507f1f77bcf86cd799439021']);
+    t.mock.method(Claim, 'deleteMany', async () => ({ deletedCount: 1 }));
+    t.mock.method(Message, 'deleteMany', async () => ({ deletedCount: 0 }));
+    t.mock.method(Post, 'deleteOne', async () => ({ deletedCount: 0 }));
+    t.mock.method(console, 'error', () => {});
+    const { req, res } = createMocks({ post: parent });
+    await deletePost(req, res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.body.message, 'Post not found');
+    assert.equal(session.endSession.mock.callCount(), 1);
 });

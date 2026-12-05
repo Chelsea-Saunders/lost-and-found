@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Post = require("../models/Post");
 const Claim = require("../models/Claim");
 const Message = require("../models/Message");
+const userTransactions = require("../db/userTransactions");
 
 const getAllPosts = async (req, res) => {
   try {
@@ -91,18 +92,20 @@ const createPost = async (req, res) => {
       });
     }
 
-    const newPost = await Post.create({
-      user: req.user._id,
-      title,
-      content,
-      category,
-      status,
+    const newPost = await userTransactions.withUserTransaction(req.user._id, async (session) => {
+      const [post] = await Post.create([{
+        user: req.user._id, title, content, category, status,
+      }], { session });
+      return post;
     });
 
     res.status(201).json(newPost);
   } catch (err) {
     console.error(err);
 
+    if (err.status) {
+      return res.status(err.status).json({ message: err.message });
+    }
     if (err.name === "ValidationError") {
       return res.status(400).json({
         message: err.message,
@@ -190,7 +193,10 @@ const deletePost = async (req, res) => {
       );
 
       // Step 3: Delete the post.
-      await post.deleteOne({ session });
+      const deletion = await Post.deleteOne({ _id: post._id }, { session });
+      if (deletion.deletedCount !== 1) {
+        throw Object.assign(new Error("Post not found"), { status: 404 });
+      }
     });
 
     return res.status(200).json({
@@ -199,8 +205,8 @@ const deletePost = async (req, res) => {
   } catch (err) {
     console.error(err);
 
-    return res.status(500).json({
-      message: "Server error",
+    return res.status(err.status || 500).json({
+      message: err.status ? err.message : "Server error",
     });
   } finally {
     if (session) {

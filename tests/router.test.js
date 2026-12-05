@@ -44,11 +44,7 @@ async function createTestApp(t, user = null) {
   });
 
   // Match the production application's error response.
-  app.use((err, req, res, next) => {
-    res.status(err.status || 500).json({
-      error: err.message || "Internal Server Error",
-    });
-  });
+  app.use(errorHandler);
 
   const server = app.listen(0, "127.0.0.1");
 
@@ -777,3 +773,13 @@ test("Express rejects malformed JSON before reaching the controller", async (t) 
   assert.equal(body.message, "Invalid JSON in request body");
   assert.equal(create.mock.callCount(), 0);
 });
+
+
+for (const route of ['/users/' + userId + '/role', '/admin/users/' + userId + '/role']) {
+  test('role route rejects a missing JSON body at ' + route, async t => {
+    const { request } = await createTestApp(t, { _id: postId, role: 'admin' });
+    const response = await request('PATCH', route);
+    assert.equal(response.status, 400);
+    assert.equal(response.body.message, 'Role must be user or admin');
+  });
+}

@@ -3,6 +3,7 @@ const Message = require('../models/Message');
 const Claim = require('../models/Claim');
 
 const Post = require('../models/Post');
+const userTransactions = require('../db/userTransactions');
 
 // check claim permission
 const canAccessClaim = async (claim, userId) => {
@@ -56,6 +57,7 @@ const createMessage = async (req, res) => {
         session = await mongoose.startSession();
 
         const result = await session.withTransaction(async () => {
+            await userTransactions.lockUser(userId, session);
             const claim = await Claim.findById(claimId)
                 .session(session);
 
@@ -118,6 +120,9 @@ const createMessage = async (req, res) => {
     } catch (err) {
         console.error('Create message error', err);
 
+        if (err.status) {
+            return res.status(err.status).json({ message: err.message });
+        }
         if (err.name === 'ValidationError') {
             return res.status(400).json({
                 message: 'Invalid message data'

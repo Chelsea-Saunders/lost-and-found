@@ -160,9 +160,9 @@ const paths = {
       responses: {
         201: response("Post created.", ref("Post"), examples.post),
         400: errorExamples("Invalid title, content, category, or status.", {
-          missingFields: { message: "Title and content are required" },
-          invalidCategory: { message: "Invalid category" },
-          invalidStatus: { message: "Status must be lost or found" },
+          missingFields: { message: "Validation error", errors: ['"title" is required', '"content" is required'] },
+          invalidCategory: { message: "Validation error", errors: ['"category" must be one of [jewelry, household, pet, clothing, other]'] },
+          invalidStatus: { message: "Validation error", errors: ['"status" must be one of [lost, found]'] },
         }),
       },
     }),
@@ -174,7 +174,7 @@ const paths = {
       parameters: [pathId()],
       responses: {
         200: response("Post details.", ref("Post"), examples.post),
-        400: failure("Invalid post ID.", "Invalid post ID"),
+        400: failure("Invalid post ID.", "Invalid id"),
         404: failure("Post not found.", "Post not found"),
       },
     }),
@@ -185,13 +185,13 @@ const paths = {
       responses: {
         200: response("Post updated and saved.", ref("Post"), { ...examples.post, title: "Updated post title" }),
         400: errorExamples("Invalid post ID or update fields.", {
-          invalidPostId: { message: "invalid post ID" },
-          emptyUpdate: { message: "At least one field must be provided" },
-          unknownField: { message: "Invalid update fields" },
-          invalidTitle: { message: "Title cannot be empty" },
-          invalidContent: { message: "Content cannot be empty" },
-          invalidCategory: { message: "Invalid category" },
-          invalidStatus: { message: "Invalid status" },
+          invalidPostId: { message: "Invalid id" },
+          emptyUpdate: { message: "Validation error", errors: ['"value" must have at least 1 key'] },
+          unknownField: { message: "Validation error", errors: ['"user" is not allowed'] },
+          invalidTitle: { message: "Validation error", errors: ['"title" is not allowed to be empty'] },
+          invalidContent: { message: "Validation error", errors: ['"content" is not allowed to be empty'] },
+          invalidCategory: { message: "Validation error", errors: ['"category" must be one of [jewelry, household, pet, clothing, other]'] },
+          invalidStatus: { message: "Validation error", errors: ['"status" must be one of [lost, found, returned]'] },
         }),
         403: failure("The current user does not own the post.", "Forbidden: This is not your post."),
         404: failure("Post not found.", "Post not found"),
@@ -203,7 +203,7 @@ const paths = {
       parameters: [pathId()],
       responses: {
         200: messageResponse("Post deleted.", "Post deleted"),
-        400: failure("Invalid post ID.", "invalid post ID"),
+        400: failure("Invalid post ID.", "Invalid id"),
         403: failure("The current user does not own the post.", "Forbidden: This is not your post."),
         404: failure("Post not found.", "Post not found"),
       },
@@ -217,9 +217,9 @@ const paths = {
       responses: {
         200: response("Post status saved.", object({ message: { type: "string" }, post: ref("Post") }, ["message", "post"]), { message: "Status updated successfully", post: { ...examples.post, status: "returned" } }),
         400: errorExamples("Invalid post ID or status update.", {
-          invalidPostId: { message: "invalid post ID" },
-          invalidStatus: { message: "Invalid status" },
-          invalidBody: { message: "Provide only a valid status: lost, found or returned" },
+          invalidPostId: { message: "Invalid id" },
+          invalidStatus: { message: "Validation error", errors: ['"status" must be one of [lost, found, returned]'] },
+          invalidBody: { message: "Validation error", errors: ['"status" is required'] },
         }),
         403: failure("The current user does not own the post.", "Forbidden: This is not your post."),
         404: failure("Post not found.", "Post not found"),
@@ -279,7 +279,7 @@ const paths = {
       parameters: [pathId("id", "ID of the user profile to retrieve.", examples.user._id)],
       responses: {
         200: response("User profile.", ref("User"), examples.user),
-        400: failure("Invalid user ID.", "Invalid user ID"),
+        400: failure("Invalid user ID.", "Invalid id"),
         403: failure("The caller is neither this user nor an administrator.", "Forbidden"),
         404: failure("User not found.", "User not found"),
       },
@@ -291,12 +291,12 @@ const paths = {
       description: "Administrator only. Accepts user or admin. Saves the requested role. Requesting the existing role succeeds without changing it. Demoting the last administrator is blocked with 409.",
       parameters: [pathId("id", "ID of the user whose role should change.", examples.user._id)], request: "UpdateRole",
       responses: {
-        200: response("User role updated successfully.", ref("UpdateRoleResponse"), {
+        200: response("Role changed or already assigned.", { oneOf: [ref("UpdateRoleResponse"), { ...object({ message: { type: "string", enum: ["User already has this role"] } }, ["message"]), additionalProperties: false }] }, {
           message: "User role updated successfully",
           user: { ...examples.user, role: "admin" },
         }),
         400: errorExamples("Invalid user ID or role.", {
-          invalidUserId: { message: "Invalid user ID" },
+          invalidUserId: { message: "Invalid id" },
           invalidRole: { message: "Role must be user or admin" },
         }),
         403: failure("Administrator role required.", "Forbidden: Admins only"),
@@ -312,7 +312,7 @@ const paths = {
       parameters: [pathId("id", "ID of the post whose claims are requested.")],
       responses: {
         200: response("Claims for the post.", arrayOf("Claim"), [examples.claim]),
-        400: failure("Invalid post ID.", "Invalid post ID"),
+        400: failure("Invalid post ID.", "Invalid id"),
         403: failure("Only the post owner or an administrator may view these claims.", "Forbidden"),
         404: failure("Post not found.", "Post not found"),
       },
@@ -324,7 +324,7 @@ const paths = {
       responses: {
         201: response("Claim submitted.", ref("CreateClaimResponse"), { message: "Claim submitted successfully", claim: examples.claim }),
         400: errorExamples("Invalid post ID or invalid ownership proof.", {
-          invalidPostId: { message: "Invalid post ID" },
+          invalidPostId: { message: "Invalid id" },
           invalidProof: { message: "Validation error", errors: ['"proof" length must be at least 10 characters long'] },
           missingProof: { message: "Validation error", errors: ['"proof" is required'] },
         }),
@@ -354,7 +354,7 @@ const paths = {
       parameters: [pathId("id", "ID of the ownership claim.", examples.claim._id)],
       responses: {
         200: response("Claim details.", ref("Claim"), examples.claim),
-        400: failure("Invalid claim ID.", "Invalid claim ID"),
+        400: failure("Invalid claim ID.", "Invalid id"),
         403: failure("The caller cannot access this claim.", "Forbidden"),
         404: failure("Claim or associated post not found.", "Claim not found"),
       },
@@ -366,7 +366,7 @@ const paths = {
       responses: {
         200: response("Updated claim.", ref("Claim"), examples.claim),
         400: errorExamples("Invalid claim ID or invalid ownership proof.", {
-          invalidClaimId: { message: "Invalid claim ID" },
+          invalidClaimId: { message: "Invalid id" },
           invalidProof: { message: "Validation error", errors: ['"proof" length must be at least 10 characters long'] },
         }),
         403: failure("The caller is neither the claimant nor an administrator.", "Forbidden"),
@@ -380,7 +380,7 @@ const paths = {
       parameters: [pathId("id", "ID of the claim to delete.", examples.claim._id)],
       responses: {
         200: messageResponse("Claim deleted.", "Claim deleted"),
-        400: failure("Invalid Claim Id.", "Invalid claim ID"),
+        400: failure("Invalid Claim Id.", "Invalid id"),
         403: failure("The caller is neither the claimant nor an administrator.", "Forbidden"),
         404: failure("Claim not found.", "Claim not found"),
       },
@@ -394,7 +394,7 @@ const paths = {
       responses: {
         200: response("Reviewed claim.", ref("Claim"), { ...examples.claim, status: "approved", reviewNote: "Ownership confirmed.", reviewedAt: "2026-11-19T15:15:00.000Z", reviewedBy: examples.post.user, updatedAt: "2026-11-19T15:15:00.000Z" }),
         400: errorExamples("Invalid claim ID, invalid decision, or invalid review note.", {
-          invalidClaimId: { message: "Invalid claim ID" },
+          invalidClaimId: { message: "Invalid id" },
           invalidDecision: { message: "Validation error", errors: ['"status" must be one of [approved, rejected]'] },
           invalidReviewNote: { message: "Validation error", errors: ['"reviewNote" is not allowed to be empty'] },
         }),
@@ -411,7 +411,7 @@ const paths = {
       parameters: [pathId("claimId", "ID of the claim associated with the conversation.", examples.claim._id)],
       responses: {
         200: response("Claim messages.", arrayOf("Message"), [examples.message]),
-        400: failure("Invalid claim ID.", "Invalid claim Id"),
+        400: failure("Invalid claim ID.", "Invalid claimId"),
         403: failure("The caller is not a conversation participant.", "Access denied"),
         404: failure("Claim not found.", "Claim not found"),
       },
@@ -423,8 +423,8 @@ const paths = {
       responses: {
         201: response("Message created.", ref("Message"), examples.message),
         400: errorExamples("Invalid claim ID or message content.", {
-          invalidClaimId: { message: "Invalid claim Id" },
-          invalidContent: { message: "Message must contain 1-5000 characters" },
+          invalidClaimId: { message: "Invalid claimId" },
+          invalidContent: { message: "Validation error", errors: ['"content" is not allowed to be empty'] },
           missingContent: { message: "Validation error", errors: ['"content" is required'] },
           invalidMessageData: { message: "Invalid message data" },
         }),
@@ -443,7 +443,7 @@ const paths = {
           ...examples.message,
           readAt: "2026-11-19T15:20:00.000Z",
         }),
-        400: failure("Invalid message ID.", "Invalid message ID"),
+        400: failure("Invalid message ID.", "Invalid messageId"),
         403: errorExamples("The caller cannot mark this message as read.", {
           accessDenied: { message: "Access denied" },
           ownMessage: { message: "Cannot mark your own message as read" },
@@ -460,7 +460,7 @@ const paths = {
       parameters: [pathId("id", "ID of the message to delete.", examples.message._id)],
       responses: {
         200: messageResponse("Message deleted.", "Message deleted"),
-        400: failure("Invalid message ID.", "Invalid message ID"),
+        400: failure("Invalid message ID.", "Invalid id"),
         403: failure("Only the sender may delete this message.", "Forbidden: this is not your message."),
         404: failure("Message not found.", "Message not found"),
       },
@@ -478,6 +478,7 @@ const document = {
       "2. The provider returns to `/auth/google/callback` or `/auth/github/callback`. Successful login creates a browser session and redirects to `GET /auth/me`, which returns the account ID, display name, email, and role. Authentication failure returns `401` at `/auth/failure`.",
       "3. Return to Swagger on the same origin in the same browser. Requests use the HttpOnly `connect.sid` session cookie automatically. Use `GET /users/me` to read your full public profile. Access requirements and role restrictions are described on each operation; missing authentication returns `401` and insufficient permissions return `403`.",
       "4. End the login with `POST /auth/logout`. Authentication routes are described here while the operation list stays grouped by collection. The API navigation page and Swagger documentation are public.",
+      "OAuth login validates a session-bound state value. If an email is already registered through a different provider, the callback returns 409; sign in with the original provider. Accounts are not automatically linked.",
       "Validation rules and error responses are documented for each operation. Profile deletion preserves related records and returns `409` while those references exist.",
     ].join("\n\n"),
   },
@@ -492,20 +493,20 @@ const document = {
   components: {
     responses: {
       Unauthorized: failure("An authenticated session is required.", "Not logged in"),
-      ServerError: response("Unexpected server or database error. Controller errors use message; the global handler uses error.", { oneOf: [ref("Error"), ref("GlobalError")] }, { message: "Server error" }),
+      ServerError: response("Unexpected server or database error. Errors contain a message field.", ref("Error"), { message: "Server error" }),
     },
     schemas: {
       ObjectId: { type: "string", pattern: "^[a-fA-F0-9]{24}$", description: "A 24-character hexadecimal MongoDB ObjectId.", example: examples.post._id },
       MessageResponse: object({ message: { type: "string", description: "Result of the completed operation.", example: "Claim deleted" } }, ["message"]),
       Error: object({ message: { type: "string", description: "Explanation of the failure.", example: "Server error" }, errors: { type: "array", description: "Field validation details, when present.", items: { type: "string" } } }, ["message"]),
-      GlobalError: object({ error: { type: "string", example: "Internal Server Error" } }, ["error"]),
       Post: {
         ...object({ _id: ref("ObjectId"), user: ref("ObjectId"), ...postFields, ...timestamps, __v: version }, ["_id", "user", "title", "content", "category", "status"]),
         example: examples.post,
       },
       CreatePost: {
         ...object({ ...postFields, category: { ...category, default: "other" }, status: { type: "string", enum: ["lost", "found"], default: "lost" } }, ["title", "content"]),
-        description: "The server assigns the owner. Only title, content, category, and status are used; other input fields are ignored.",
+        additionalProperties: false,
+        description: "The server assigns the owner. Only title, content, category, and status are accepted; unknown fields are rejected.",
         example: { title: examples.post.title, content: examples.post.content, category: "jewelry", status: "found" },
       },
       UpdatePost: {
@@ -580,7 +581,8 @@ const document = {
       },
       CreateMessage: {
         ...object({ content: { type: "string", minLength: 1, maxLength: 5000, pattern: "\\S", description: "Message text. Whitespace-only values are rejected." } }, ["content"]),
-        description: "Must contain non-whitespace text. The length limit applies after trimming.",
+        additionalProperties: false,
+        description: "Must contain non-whitespace text. The length limit applies after trimming. Unknown fields are rejected.",
         example: { content: examples.message.content },
       },
     },

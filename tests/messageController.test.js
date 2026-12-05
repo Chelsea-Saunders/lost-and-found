@@ -1,5 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+
+const userTransactions = require('../src/db/userTransactions');
+const transactionSession = {};
+require('node:test').beforeEach(t => {
+    t.mock.method(userTransactions, 'withUserTransaction', async (id, callback) => callback(transactionSession));
+    t.mock.method(userTransactions, 'lockUser', async () => {});
+});
 const mongoose = require('mongoose');
 const Message = require('../src/models/Message');
 const Claim = require('../src/models/Claim');
@@ -204,6 +211,7 @@ test('controller allows claimant to create a message', async (t) => {
 
     assert.equal(startSession.mock.callCount(), 1);
     assert.equal(session.withTransaction.mock.callCount(), 1);
+    assert.deepEqual(userTransactions.lockUser.mock.calls[0].arguments, [claimantId, session]);
 
     assert.deepEqual(
         findClaim.mock.calls[0].arguments,
