@@ -35,7 +35,7 @@ const ensurePostOwnerOrAdmin = async (req, res, next) => {
         const isPostOwner = 
             String(post.user) === String(req.user._id);
 
-        const isAdmin = req.user.role === 'Admin';
+        const isAdmin = req.user.role === 'admin';
 
         if(!isPostOwner && !isAdmin) {
             return res.status(403).json({
